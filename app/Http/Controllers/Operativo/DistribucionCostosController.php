@@ -818,6 +818,32 @@ class DistribucionCostosController extends Controller
         }
         $moAsigPorObra = array_map('array_values', $moAsigPorObra);
 
+        // El "queda" por tercero debe reflejar TODAS las asignaciones GUARDADAS del mes/departamento,
+        // sin importar el filtro de tipo en pantalla. El front descuenta en vivo solo las líneas del
+        // DOM (obras visibles); por eso aquí se netea el total de cada persona con la MO ya guardada en
+        // obras que NO están en pantalla (otro tipo, otro estado). Así, al cambiar de tipo, el saldo
+        // no se reinicia al total.
+        $obrasEnPantalla = array_flip(array_map('strval', array_keys($obras)));
+        $moGuardadaFueraDePantalla = [];   // [cédula => monto guardado en obras no visibles]
+        foreach ($moAsigPorObra as $obra => $lineas) {
+            if (isset($obrasEnPantalla[(string) $obra])) continue; // visible: el JS ya lo descuenta del DOM
+            foreach ($lineas as $ln) {
+                $ced = (string) ($ln['ced'] ?? '');
+                if ($ced === '') continue;
+                $moGuardadaFueraDePantalla[$ced] = ($moGuardadaFueraDePantalla[$ced] ?? 0) + (float) ($ln['monto'] ?? 0);
+            }
+        }
+        foreach ($moPersonasDep as $dMo => &$personasMo) {
+            foreach ($personasMo as $cedMo => &$pMo) {
+                $fuera = (float) ($moGuardadaFueraDePantalla[(string) $cedMo] ?? 0);
+                if ($fuera > 0) {
+                    $pMo['total'] = max(0.0, round((float) $pMo['total'] - $fuera, 2));
+                }
+            }
+            unset($pMo);
+        }
+        unset($personasMo);
+
         // MO distribuida por obra (lo guardado) → se suma al total "En esta distribución" de la tarjeta,
         // para que el número coincida con su tooltip (inventario + provisiones + bolsa + mano de obra).
         foreach ($obras as $cod => &$oMo) {
