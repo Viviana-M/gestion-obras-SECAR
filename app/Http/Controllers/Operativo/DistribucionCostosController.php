@@ -734,7 +734,23 @@ class DistribucionCostosController extends Controller
         // Panel: DOS bolsas grandes (Mantenimiento e Instalaciones). Cada una con su total
         // (saldo de todas sus UN), su "a distribuir" (suma de montos editados en el cierre) y
         // el disponible = a_distribuir − lo ya asignado en este borrador.
-        $bolsas = $this->svc->bolsasGrandes($depEfectivo, $periodo, $anio, $mes, $vista);
+        //
+        // En una vista ENVIADA/congelada, las bolsas se pintan desde el SNAPSHOT tomado al enviar (no en
+        // vivo): así aplicar el plano —que mueve 14→6 y baja el saldo de la cuenta 14— no cambia las
+        // cifras de Otros costos de la vista congelada. En un borrador editable se calcula en vivo.
+        $bolsas = null;
+        if ($bloqueado && $distribucion) {
+            $snapEnviado = DistribucionVersion::where('distribucion_id', $distribucion->id)
+                ->whereIn('evento', ['enviado', 'reenviado'])
+                ->orderByDesc('id')->first();
+            $snap = $snapEnviado?->snapshot ?? [];
+            if (! empty($snap['bolsas']) && is_array($snap['bolsas'])) {
+                $bolsas = array_values($snap['bolsas']);
+            }
+        }
+        if ($bolsas === null) {
+            $bolsas = $this->svc->bolsasGrandes($depEfectivo, $periodo, $anio, $mes, $vista);
+        }
         foreach ($bolsas as &$bp) {
             $bp['asignado']   = (float) ($asignPorBolsa[$bp['codigo']] ?? 0);
             $bp['disponible'] = max(0.0, round($bp['a_distribuir'] - $bp['asignado'], 2));
@@ -2825,12 +2841,26 @@ class DistribucionCostosController extends Controller
 
     private function registrarVersion(Distribucion $distribucion, string $evento, Request $request): void
     {
+        $snapshot = $this->armarSnapshotResumen($distribucion);
+
+        // Al ENVIAR, congelar también el estado de las bolsas (Otros costos / MO) tal como está en este
+        // momento (antes de que contabilidad aplique el plano). La vista bloqueada lo pinta desde aquí,
+        // así aplicar —que mueve 14→6 y baja el saldo de la cuenta 14— no altera las cifras congeladas.
+        if (in_array($evento, ['enviado', 'reenviado'], true)) {
+            $snapshot['bolsas'] = $this->svc->bolsasGrandes(
+                $distribucion->departamento,
+                Homologacion::periodo((int) $distribucion->anio, (int) $distribucion->mes),
+                (int) $distribucion->anio,
+                (int) $distribucion->mes
+            );
+        }
+
         DistribucionVersion::create([
             'distribucion_id' => $distribucion->id,
             'evento'          => $evento,
             'user_id'         => $request->user()?->id,
             'user_nombre'     => $request->user()?->name,
-            'snapshot'        => $this->armarSnapshotResumen($distribucion),
+            'snapshot'        => $snapshot,
         ]);
     }
 
