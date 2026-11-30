@@ -194,8 +194,16 @@ trait AplicaPlanoCuenta14
                 ];
             }
 
+            // Inserción POR LOTES: una sola sentencia con miles de filas revienta el límite de
+            // variables ligadas (SQLite ~999, MySQL 65535) y el tamaño de paquete → 502 y no aplica.
+            // El lote se dimensiona por el número de columnas para quedar MUY por debajo de ese límite
+            // en cualquier motor. Va dentro de la misma transacción (todo-o-nada).
             if (! empty($rows)) {
-                DB::table('registro_financieros')->insert($rows);
+                $columnas = count(reset($rows));
+                $porLote  = max(1, intdiv(900, max(1, $columnas))); // ~900 variables por sentencia
+                foreach (array_chunk($rows, $porLote) as $lote) {
+                    DB::table('registro_financieros')->insert($lote);
+                }
             }
 
             $plano->update([
