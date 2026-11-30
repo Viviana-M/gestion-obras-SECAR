@@ -739,10 +739,12 @@ class DistribucionCostosController extends Controller
         // vivo): así aplicar el plano —que mueve 14→6 y baja el saldo de la cuenta 14— no cambia las
         // cifras de Otros costos de la vista congelada. En un borrador editable se calcula en vivo.
         $bolsas = null;
+        $informeVersionId = null;   // versión enviada a la que apunta el botón "Ver informe de costos (congelado)"
         if ($bloqueado && $distribucion) {
             $snapEnviado = DistribucionVersion::where('distribucion_id', $distribucion->id)
                 ->whereIn('evento', ['enviado', 'reenviado'])
                 ->orderByDesc('id')->first();
+            $informeVersionId = $snapEnviado?->id;
             $snap = $snapEnviado?->snapshot ?? [];
             if (! empty($snap['bolsas']) && is_array($snap['bolsas'])) {
                 $bolsas = array_values($snap['bolsas']);
@@ -908,6 +910,7 @@ class DistribucionCostosController extends Controller
             'envio'        => $distribucion,
             'distId'       => $distribucion?->id,
             'bloqueado'    => $bloqueado,
+            'informeVersionId' => $informeVersionId,   // para el botón "Ver informe de costos (congelado)"
             'edicionAbierta' => CierrePeriodo::estaAbierto($mes, $anio),
             'kpiPendiente' => array_sum(array_column($obras, 'total_pendiente')),
             'kpiObras'     => count($obras),
@@ -3256,6 +3259,10 @@ class DistribucionCostosController extends Controller
             'departamento' => $snap['departamento'] ?? '',
             'periodo'    => $periodo,
             'version'    => $version,
+            // Bolsas CONGELADAS al enviar (Otros costos / MO). Nunca en vivo: así el informe no se mueve
+            // cuando contabilidad aplica el plano. Puede faltar en envíos previos a esta función.
+            'bolsas'     => is_array($snap['bolsas'] ?? null) ? array_values($snap['bolsas']) : [],
+            'informe'    => (bool) in_array($version->evento, ['enviado', 'reenviado'], true),
         ];
 
         if ($formato === 'excel') {
