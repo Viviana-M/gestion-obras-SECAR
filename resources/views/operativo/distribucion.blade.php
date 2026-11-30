@@ -2040,16 +2040,12 @@ document.addEventListener('DOMContentLoaded', function(){
     document.querySelectorAll('.mo-obra-sec').forEach(sec => { if (DATOS[sec.dataset.cod]) recalc(sec.dataset.cod); });
     moRecalcGlobal();
     refrescarDispObras();   // disponible por bolsa dentro de cada obra
-    // "Iniciaste con" verdadero (congelado) = saldo actual + lo YA distribuido (guardado) desde esa
-    // área. dispBolsa arranca neto de las asignaciones guardadas, así que hay que re-sumarlas aquí
-    // (los mismos inputs que suma la barra), o "Distribuido" daría 0 al abrir un borrador ya repartido.
-    const yaDistribuidoBolsa = {};
-    document.querySelectorAll('#form-dist input[data-tipo="bolsa"]').forEach(i => {
-        const b = i.dataset.bolsa; if (!b) return;
-        yaDistribuidoBolsa[b] = (yaDistribuidoBolsa[b] || 0) + (parseFloat(i.value) || 0);
-    });
+    // "Iniciaste con" (congelado) = total a distribuir del área, dato del SERVIDOR. No se recalcula del
+    // DOM: así, al filtrar por tipo, "Iniciaste/Distribuido" no se reinician (el saldo dispBolsa ya viene
+    // neto de TODAS las asignaciones guardadas, de cualquier tipo). Distribuido = a_distribuir − saldo.
     Object.keys(BOLSAS).forEach(c => {
-        dispBolsaInicial[c] = (Number(dispBolsa[c]) || 0) + (yaDistribuidoBolsa[c] || 0);
+        const ini = Number(BOLSAS[c] ? BOLSAS[c].a_distribuir : NaN);
+        dispBolsaInicial[c] = Number.isFinite(ini) ? ini : (Number(dispBolsa[c]) || 0);
     });
     Object.keys(BOLSAS).forEach(c => actualizarOtrosCostosTopCard(c)); // pintado inicial Otros costos (fmt ya existe)
     // Pintado inicial de la barra y del panel, AISLADOS: un fallo aquí no tumba el resto del init.

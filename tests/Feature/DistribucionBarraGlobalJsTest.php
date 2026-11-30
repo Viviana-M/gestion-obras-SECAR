@@ -29,16 +29,16 @@ class DistribucionBarraGlobalJsTest extends TestCase
     }
 
     #[Test]
-    public function el_inicial_de_otros_costos_suma_lo_ya_distribuido(): void
+    public function el_inicial_de_otros_costos_se_fija_desde_el_servidor(): void
     {
         $js = file_get_contents(resource_path('views/operativo/distribucion.blade.php'));
 
-        // El "Iniciaste con" verdadero = saldo actual + lo ya distribuido (guardado), calculado desde
-        // los inputs de asignación guardados; si no, "Distribuido" daría 0 al abrir un borrador repartido.
-        $this->assertStringContainsString('yaDistribuidoBolsa', $js);
-        $posYa      = strpos($js, 'dispBolsaInicial[c] = (Number(dispBolsa[c]) || 0) + (yaDistribuidoBolsa[c]');
+        // El "Iniciaste con" = total a distribuir del área (a_distribuir), dato del SERVIDOR. NO se
+        // recalcula del DOM (yaDistribuidoBolsa), que al filtrar por tipo reiniciaba "Distribuido".
+        $this->assertStringNotContainsString('yaDistribuidoBolsa', $js);
+        $posYa      = strpos($js, 'dispBolsaInicial[c] = Number.isFinite(ini) ? ini');
         $posPintado = strpos($js, 'actualizarOtrosCostosTopCard(c)); // pintado inicial');
-        $this->assertNotFalse($posYa, 'El inicial debe sumar lo ya distribuido guardado.');
+        $this->assertNotFalse($posYa, 'El inicial debe fijarse desde a_distribuir del servidor.');
         // El cálculo del inicial va ANTES del pintado.
         $this->assertLessThan($posPintado, $posYa);
     }
