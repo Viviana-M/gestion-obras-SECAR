@@ -168,10 +168,16 @@
 {{-- Mes YA ENVIADO: se muestra la versión enviada CONGELADA (solo lectura). Editar es acción
      explícita: que contabilidad habilite la edición, o empezar un borrador nuevo (no por defecto). --}}
 <div style="background:#EFF6FF;border:1px solid #BFDBFE;border-radius:8px;padding:10px 14px;font-size:13px;color:#1B3F6E;margin-bottom:1rem;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
-    <span>🔒 Período enviado a contabilidad{{ $envio && $envio->enviado_at ? ' el '.$envio->enviado_at->format('d/m/Y H:i') : '' }} ({{ $depPrefijo[$envio->departamento] ?? '' }}-v{{ $envio->version ?? '?' }}). Solo lectura — se muestran las cifras congeladas. Para modificarlo, contabilidad debe habilitar la edición.</span>
-    @if($puedeEditar)
-    <a href="{{ route('operativo.distribucion', ['nuevo' => 1, 'mes' => $mes, 'anio' => $anio, 'departamento' => $depEfectivo]) }}" onclick="return confirmarNuevoBorrador(this.href)" style="color:#1B3F6E;font-weight:600;text-decoration:none;white-space:nowrap">+ Empezar un borrador nuevo</a>
-    @endif
+    <span>🔒 Período enviado a contabilidad{{ $envio && $envio->enviado_at ? ' el '.$envio->enviado_at->format('d/m/Y H:i') : '' }} ({{ $depPrefijo[$envio->departamento] ?? '' }}-v{{ $envio->version ?? '?' }}). Para ver las cifras tal como se enviaron, abre el <b>Informe de costos (congelado)</b>; esta pantalla es para trabajar.</span>
+    <span style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+        @if($informeVersionId ?? null)
+        <a href="{{ route('operativo.distribucion.version', $informeVersionId) }}" target="_blank" rel="noopener"
+           style="padding:7px 14px;background:#1B3F6E;color:#fff;border-radius:8px;font-size:13px;font-weight:600;text-decoration:none;white-space:nowrap">📄 Ver informe de costos (congelado)</a>
+        @endif
+        @if($puedeEditar)
+        <a href="{{ route('operativo.distribucion', ['nuevo' => 1, 'mes' => $mes, 'anio' => $anio, 'departamento' => $depEfectivo]) }}" onclick="return confirmarNuevoBorrador(this.href)" style="color:#1B3F6E;font-weight:600;text-decoration:none;white-space:nowrap">+ Empezar un borrador nuevo</a>
+        @endif
+    </span>
 </div>
 @endif
 

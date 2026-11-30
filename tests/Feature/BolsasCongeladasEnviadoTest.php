@@ -94,4 +94,51 @@ class BolsasCongeladasEnviadoTest extends TestCase
         $this->assertNotNull($snapIns);
         $this->assertEqualsWithDelta(1_000_000, $snapIns['otros_costos'], 1);
     }
+
+    #[Test]
+    public function el_informe_de_costos_congelado_se_abre_aparte_y_muestra_las_bolsas_del_snapshot(): void
+    {
+        $d = Distribucion::create(['mes' => 7, 'anio' => 2026, 'departamento' => 'instalaciones', 'tipo' => 'obras',
+            'version' => 1, 'estado' => 'enviado', 'edicion_habilitada' => false, 'reemplazada' => false, 'enviado_at' => now()]);
+        $ver = DistribucionVersion::create([
+            'distribucion_id' => $d->id, 'evento' => 'enviado', 'user_nombre' => 'X',
+            'snapshot' => [
+                'mes' => 7, 'anio' => 2026, 'departamento' => 'instalaciones',
+                'tabla' => ['obras' => ['ingreso' => 1_356_771_607, 'costo_total' => 1_047_712_533, 'mc_pct' => 22.8, 'cat' => []]],
+                'todo'  => ['ingreso' => 1_356_771_607, 'costo_total' => 1_047_712_533, 'mc_pesos' => 309_059_074, 'mc_pct' => 22.8, 'cat' => []],
+                'tipos' => ['obras' => 'Obras'], 'categorias' => [],
+                'bolsas' => [[
+                    'codigo' => 'instalaciones', 'nombre' => 'Instalaciones', 'total' => 19_107_822, 'neto' => 19_107_822,
+                    'total_reversado' => 0, 'otros_costos' => 19_107_822, 'otros_neto' => 19_107_822, 'mano_obra' => 0, 'a_distribuir' => 19_107_822, 'lineas' => [],
+                ]],
+            ],
+        ]);
+
+        $resp = $this->actingAs($this->contadora())->get(route('operativo.distribucion.version', $ver->id));
+        $resp->assertOk();
+        $resp->assertSee('Informe de costos (congelado)', false);     // ventana/vista propia
+        $resp->assertSee('$1.047.712.533', false);                     // total congelado estable
+        $resp->assertSee('Otros costos y mano de obra (congelado al enviar)', false);
+        $resp->assertSee('$19.107.822', false);                        // Otros costos congelado (del snapshot)
+    }
+
+    #[Test]
+    public function el_banner_enviado_ofrece_el_boton_al_informe_congelado(): void
+    {
+        $d = Distribucion::create(['mes' => 7, 'anio' => 2026, 'departamento' => 'instalaciones', 'tipo' => 'obras',
+            'version' => 1, 'estado' => 'enviado', 'edicion_habilitada' => false, 'reemplazada' => false, 'enviado_at' => now()]);
+        $ver = DistribucionVersion::create(['distribucion_id' => $d->id, 'evento' => 'enviado', 'user_nombre' => 'X',
+            'snapshot' => ['bolsas' => [[
+                'codigo' => 'instalaciones', 'nombre' => 'Instalaciones', 'total' => 1, 'neto' => 1,
+                'total_reversado' => 0, 'otros_costos' => 1, 'otros_neto' => 1, 'mano_obra' => 0, 'a_distribuir' => 1, 'lineas' => [],
+            ]]]]);
+
+        $html = $this->actingAs($this->contadora())
+            ->get('/operativo/distribucion?dist='.$d->id.'&mes=7&anio=2026&departamento=instalaciones')
+            ->assertOk()->getContent();
+
+        $this->assertStringContainsString('Ver informe de costos (congelado)', $html);
+        $this->assertStringContainsString(route('operativo.distribucion.version', $ver->id), $html);
+        $this->assertStringContainsString('target="_blank"', $html);   // ventana aparte
+    }
 }

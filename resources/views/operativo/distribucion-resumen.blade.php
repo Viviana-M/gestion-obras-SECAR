@@ -10,8 +10,12 @@
 
 @section('content')
 
-<x-page-banner title="Resumen de distribución · {{ $periodo }}" icon="📊" :badge="!empty($departamento) ? ucfirst($departamento) : null">
-    Ingreso, costos distribuidos y rentabilidad por tipo de proyecto.
+<x-page-banner title="{{ ($informe ?? false) ? 'Informe de costos (congelado)' : 'Resumen de distribución' }} · {{ $periodo }}" icon="📊" :badge="!empty($departamento) ? ucfirst($departamento) : null">
+    @if($informe ?? false)
+        Cifras <b>congeladas</b> al enviar: no cambian aunque contabilidad aplique el plano.
+    @else
+        Ingreso, costos distribuidos y rentabilidad por tipo de proyecto.
+    @endif
     <x-slot:actions>
         <a href="{{ route('operativo.distribucion') }}" style="padding:8px 16px;background:white;border:1px solid #E5E7EB;border-radius:8px;font-size:13px;color:#6B7280;text-decoration:none">← Volver</a>
         <form method="POST" action="{{ route('operativo.distribucion.resumen') }}" style="display:inline">
@@ -72,5 +76,37 @@
         </tbody>
     </table>
 </div>
+
+@if(!empty($bolsas))
+{{-- Bolsas CONGELADAS al enviar (Otros costos / Mano de obra). Del snapshot, no en vivo: estable aunque
+     contabilidad aplique el plano (que mueve el saldo de la cuenta 14). --}}
+<div class="card" style="margin-top:1rem;overflow-x:auto">
+    <div style="font-size:12px;font-weight:700;color:#1B3F6E;margin-bottom:10px">Otros costos y mano de obra (congelado al enviar)</div>
+    <div style="display:flex;gap:12px;flex-wrap:wrap">
+        @foreach($bolsas as $b)
+        <div style="flex:1 1 300px;min-width:260px;background:#fff;border:1px solid #E5E9F0;border-radius:12px;padding:13px 15px">
+            <div style="font-weight:700;font-size:13.5px;color:#1B4C7A;margin-bottom:8px">{{ $b['nombre'] ?? ($b['codigo'] ?? '') }}</div>
+            <div class="ec-row" style="display:flex;justify-content:space-between;font-size:12px;color:#6B7686;margin:3px 0">
+                <span>Otros costos (neto)</span><b style="color:#1B4C7A">{{ $fmt($b['otros_neto'] ?? (($b['otros_costos'] ?? $b['total'] ?? 0) - ($b['total_reversado'] ?? 0))) }}</b>
+            </div>
+            <div style="display:flex;justify-content:space-between;font-size:10.5px;color:#95A0AF;margin:2px 0">
+                <span>Disponible</span><span>{{ $fmt($b['otros_costos'] ?? $b['total'] ?? 0) }}</span>
+            </div>
+            @if(($b['total_reversado'] ?? 0) > 0.5)
+            <div style="display:flex;justify-content:space-between;font-size:10.5px;color:#A52020;margin:2px 0">
+                <span>Reversado de más</span><span>{{ $fmt($b['total_reversado']) }}</span>
+            </div>
+            @endif
+            <div style="display:flex;justify-content:space-between;font-size:12px;color:#5B3FA8;margin:3px 0;font-weight:600">
+                <span>Mano de obra</span><b>{{ $fmt($b['mano_obra'] ?? 0) }}</b>
+            </div>
+            <div style="display:flex;justify-content:space-between;margin-top:8px;padding-top:7px;border-top:1px solid #E5E9F0;font-size:12.5px;font-weight:800;color:#15803D">
+                <span>Total del área</span><b>{{ $fmt($b['neto'] ?? $b['total'] ?? 0) }}</b>
+            </div>
+        </div>
+        @endforeach
+    </div>
+</div>
+@endif
 
 @endsection
