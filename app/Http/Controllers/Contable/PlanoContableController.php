@@ -135,6 +135,11 @@ class PlanoContableController extends Controller
         abort_unless($request->user()->puedeEditarModulo('contabilidad'), 403,
             'No tienes permiso para editar en Contabilidad.');
 
+        // Un plano grande (mantenimiento) arma e inserta miles de líneas: evitar que un timeout o
+        // un tope de memoria del PHP tumbe la petición (502). La inserción ya va por lotes.
+        @set_time_limit(0);
+        @ini_set('memory_limit', '512M');
+
         $datos = $request->validate([
             'documento'    => ['required', 'integer', 'min:1'],
             'destino_mes'  => ['required', 'integer', 'between:1,12'],
