@@ -326,6 +326,27 @@ class DistribucionCostosController extends Controller
         $estadoFiltro = $request->get('estado', 'todos');
         $vista        = $request->get('vista', 'todo');
 
+        // Período YA ENVIADO (solo lectura, sin edición habilitada): la pantalla de Distribución es para
+        // TRABAJAR; el congelado se ve en su PROPIA ventana (Informe de costos). Aquí NO se renderiza el
+        // modo congelado "encima" (que calculaba las bolsas en vivo y se movía al aplicar el plano): se
+        // muestra un aviso con el botón al informe aparte.
+        if ($distribucion && $distribucion->estado === 'enviado' && ! $distribucion->edicion_habilitada
+            && $request->routeIs('operativo.distribucion')) {
+            $informeVer = DistribucionVersion::where('distribucion_id', $distribucion->id)
+                ->whereIn('evento', ['enviado', 'reenviado'])
+                ->orderByDesc('id')->first();
+
+            return view('operativo.distribucion-enviado', [
+                'envio'            => $distribucion,
+                'mes'              => $mes,
+                'anio'             => $anio,
+                'departamento'     => $distribucion->departamento,
+                'informeVersionId' => $informeVer?->id,
+                'puedeEditar'      => $request->user()->puedeEditarModulo('operacion')
+                                      && CierrePeriodo::estaAbierto($mes, $anio),
+            ]);
+        }
+
         // Período contable (AAAAMM). Define QUÉ VERSIÓN de la homologación aplica:
         // si contabilidad cambió una cuenta, un período anterior sigue usando la suya.
         $periodo = Homologacion::periodo($anio, $mes);

@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\AplicacionCosto;
 use App\Models\Distribucion;
+use App\Models\DistribucionVersion;
 use App\Models\Provision;
 use App\Models\RegistroFinanciero;
 use App\Models\User;
@@ -66,29 +67,23 @@ class EntrarMesEnviadoTest extends TestCase
         Provision::create(['codigo_proyecto' => 'O-8001', 'departamento' => 'instalaciones',
             'cuenta_14' => '14200530', 'cuenta_26' => '26050604', 'monto' => 52_000_000, 'descripcion' => 'x',
             'mes' => 10, 'anio' => 2026, 'estado' => 'activa']);
+        $ver = DistribucionVersion::create(['distribucion_id' => $v11->id, 'evento' => 'enviado', 'user_nombre' => 'x', 'snapshot' => ['bolsas' => []]]);
 
         $resp = $this->actingAs($this->operador())
             ->get('/operativo/distribucion?mes=10&anio=2026&departamento=instalaciones');
         $resp->assertOk();
 
-        // 1) Se carga la v11 enviada (no el borrador v10), en solo lectura.
-        $this->assertSame($v11->id, $resp->viewData('distId'));
-        $this->assertTrue((bool) $resp->viewData('bloqueado'));
+        // La Distribución NO muestra el modo congelado encima: se abre el LANDING del período enviado,
+        // que apunta al Informe de costos (congelado) en ventana aparte. Carga la v11 (no el borrador v10).
+        $resp->assertViewIs('operativo.distribucion-enviado');
+        $this->assertSame($v11->id, $resp->viewData('envio')->id);
+        $this->assertSame($ver->id, $resp->viewData('informeVersionId'));
 
-        // 2) El panel toma las cifras CONGELADAS de la v11: 995.712.533 + 52.000.000 = 1.047.712.533.
-        $det = $resp->viewData('costoDetPorDepto')['instalaciones'];
-        $this->assertEqualsWithDelta(976_604_711, $det['inventario'], 1);
-        $this->assertEqualsWithDelta(19_107_822, $det['otros'], 1);
-        $this->assertEqualsWithDelta(0, $det['mano_obra'], 1);
-        $this->assertEqualsWithDelta(52_000_000, $det['provision'], 1);
-        $this->assertEqualsWithDelta(1_047_712_533, $resp->viewData('costoGuardadoPorDepto')['instalaciones'], 1);
-        $this->assertEqualsWithDelta(1_356_771_607, $resp->viewData('ingresoPorDepto')['instalaciones'], 1);
-
-        // 3) El encabezado del panel dice "Congelado · Enviado" y el front NO recalcula en vivo.
         $html = $resp->getContent();
-        $this->assertStringContainsString('Congelado · Enviado', $html);
-        $this->assertStringContainsString('const EC_BLOQUEADO = true', $html);
-        $this->assertStringNotContainsString('1276228755', $html); // el inventario del v10 no aparece
+        $this->assertStringContainsString('Ver informe de costos (congelado)', $html);
+        $this->assertStringContainsString(route('operativo.distribucion.version', $ver->id), $html);
+        $this->assertStringNotContainsString('1276228755', $html);     // el inventario del v10 no aparece
+        $this->assertStringNotContainsString('id="form-dist"', $html); // no es la pantalla editable
     }
 
     #[Test]
@@ -107,8 +102,9 @@ class EntrarMesEnviadoTest extends TestCase
         $resp = $this->actingAs($this->operador())
             ->get('/operativo/distribucion?mes=10&anio=2026&departamento=instalaciones');
 
-        $this->assertSame($v11->id, $resp->viewData('distId'));
-        $this->assertTrue((bool) $resp->viewData('bloqueado'));
+        // La enviada v11 manda: se abre el landing del enviado (no el borrador v10 editable).
+        $resp->assertViewIs('operativo.distribucion-enviado');
+        $this->assertSame($v11->id, $resp->viewData('envio')->id);
     }
 
     #[Test]
@@ -158,9 +154,9 @@ class EntrarMesEnviadoTest extends TestCase
         $this->assertFalse((bool) $vigente->reemplazada);
         $this->assertTrue((bool) $viejo->refresh()->reemplazada);
 
-        // Al volver a entrar se muestra el ENVIADO (solo lectura), no un borrador.
+        // Al volver a entrar se muestra el landing del ENVIADO (no un borrador editable).
         $resp = $this->actingAs($op)->get('/operativo/distribucion?mes=7&anio=2026&departamento=mantenimiento');
-        $this->assertSame($vigente->id, $resp->viewData('distId'));
-        $this->assertTrue((bool) $resp->viewData('bloqueado'));
+        $resp->assertViewIs('operativo.distribucion-enviado');
+        $this->assertSame($vigente->id, $resp->viewData('envio')->id);
     }
 }

@@ -50,10 +50,12 @@ class EstadoCierrePanelTest extends TestCase
         $this->rf('O-7001', 'Costos aplicados', 80_000, '61300105', 'biable');
         $this->rf('O-7001', 'Costos aplicados', -20_000, '61300105', 'reverso_plano');
 
-        // Distribución GUARDADA (enviada): inventario propio (300k) + otros costos de bolsa (200k).
+        // Distribución GUARDADA (borrador vigente): inventario propio (300k) + otros costos de bolsa (200k).
+        // El panel "Estado del cierre" es de la pantalla de trabajo (editable); un período enviado abre el
+        // landing, no la pantalla con el panel.
         $d = Distribucion::create([
             'mes' => 10, 'anio' => 2026, 'departamento' => 'instalaciones', 'tipo' => 'obras',
-            'version' => 1, 'estado' => 'enviado', 'edicion_habilitada' => false, 'reemplazada' => false,
+            'version' => 1, 'estado' => 'borrador', 'edicion_habilitada' => false, 'reemplazada' => false,
         ]);
         AplicacionCosto::create(['distribucion_id' => $d->id, 'mes' => 10, 'anio' => 2026,
             'codigo_proyecto' => 'O-7001', 'cuenta_14' => '14200105', 'cuenta_61' => '61300105',
