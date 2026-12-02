@@ -2889,15 +2889,16 @@ class DistribucionCostosController extends Controller
     }
 
     /**
-     * Reporte Excel POR OBRA de una distribución: lo aplicado en cada obra (propio y
-     * desde bolsas) y cómo quedó (ingreso, costo, margen del mes, inventario en tránsito
-     * pendiente/restante y estado). Se genera desde una distribución guardada.
+     * Detalle POR OBRA de una distribución (datos estructurados, congelados): lo aplicado en cada obra
+     * (inventario propio y otros costos de bolsa), su mano de obra y provisión distribuidas, el costo
+     * total del mes, el margen, el inventario en tránsito pendiente/restante, el estado y la nota del
+     * coordinador. Fuente: AplicacionCosto de ESTA distribución (congelado) + provisión/MO del período.
+     * Lo usan el Excel por obra y el Informe de costos (congelado) en pantalla, para que cuadren.
+     *
+     * @return array{obras: array<int,array<string,mixed>>, totales: array<string,float|null>}
      */
-    public function reporteObras(Request $request, Distribucion $distribucion)
+    private function detalleObrasDistribucion(Distribucion $distribucion): array
     {
-        abort_unless($request->user()->puedeVerModulo('operacion'), 403,
-            'No tienes permiso para ver Operación.');
-
         $mes = (int) $distribucion->mes;
         $anio = (int) $distribucion->anio;
         $dep = $distribucion->departamento;
@@ -2952,6 +2953,9 @@ class DistribucionCostosController extends Controller
         $fichas    = FichaProyecto::whereIn('codigo_proyecto', $codigos)->get()->keyBy('codigo_proyecto');
         $nombreMov = RegistroFinanciero::whereIn('codigo_proyecto', $codigos)->pluck('nombre_proyecto', 'codigo_proyecto');
         $estados   = ObraEstado::whereIn('codigo_proyecto', $codigos)->pluck('estado', 'codigo_proyecto');
+        // Notas del coordinador por obra (del período). Se muestran en el informe congelado.
+        $notas     = ObservacionObra::where('mes', $mes)->where('anio', $anio)
+            ->whereIn('codigo_proyecto', $codigos)->pluck('observacion', 'codigo_proyecto');
 
         // Costo del mes en cuenta 6 separado por origen: base (operaciones: biable, envíos previos)
         // vs. AJUSTE CONTABLE (reversos/compensaciones aplicados por contabilidad). El ajuste no es
@@ -2966,25 +2970,7 @@ class DistribucionCostosController extends Controller
             ->selectRaw('codigo_proyecto, SUM(estado_er) as total')
             ->groupBy('codigo_proyecto')->pluck('total', 'codigo_proyecto');
 
-        // Números CRUDOS en las columnas de valores (el formato de miles lo pone Excel);
-        // escribir texto "600.000" haría que Excel lo lea como 600. El % va como texto.
-        // Los COMPONENTES distribuidos (propio, otros costos, MO, provisión) van ANTES del margen
-        // y afectan el costo total → el margen baja con MO/provisión, igual que la tarjeta.
-        // El "Costo base cta 6" se omite como columna (siempre $0 dentro del mes: el borrador aún no
-        // está posteado a la 6), pero SIGUE sumado dentro de "Costo total del mes" por si fuera > 0.
-        $head = ['Código', 'Proyecto', 'Cliente', 'Estado', 'Ingreso del mes',
-            'Inventario en tránsito aplicado al costo', 'Otros Costos', 'Costos MO', 'Provisión',
-            'TOTAL distribuido en la OT', 'Ajuste contable (reverso)', 'Costo total del mes',
-            'Margen del mes ($)', 'Margen del mes (%)', 'Inventario en transito por aplicar', 'Saldo Inventario en Tránsito'];
-        $filas  = [$head];
-        $pintar = [];       // celdas de "Margen del mes (%)" (col N) a pintar con el semáforo
-        $fila   = 1;        // fila 1 = encabezado; los datos arrancan en la 2
-        $fmtPct = fn ($v) => $v === null ? '—' : number_format($v, 1, ',', '.').'%';
-        $hex    = fn ($nivel) => [
-            ltrim(\App\Services\DistribucionService::COLORES_SEMAFORO[$nivel][0], '#'),
-            ltrim(\App\Services\DistribucionService::COLORES_SEMAFORO[$nivel][1], '#'),
-        ];
-
+        $obras = [];
         $t = ['ing' => 0.0, 'c6base' => 0.0, 'propio' => 0.0, 'bolsa' => 0.0, 'mo' => 0.0, 'prov' => 0.0,
               'distTot' => 0.0, 'ajuste' => 0.0, 'costoTot' => 0.0, 'mc' => 0.0, 'pend' => 0.0, 'rest' => 0.0];
 
@@ -3010,19 +2996,27 @@ class DistribucionCostosController extends Controller
                 ? 'cerrada'
                 : (abs($ing) >= 0.5 ? 'parcial' : 'abierta');
 
-            $fila++;
             $nivel = \App\Services\DistribucionService::nivelMargen($mcPct, \App\Models\User::departamentoDeCodigo($cod));
-            [$b, $f] = $hex($nivel);
-            $pintar[] = ['fila' => $fila, 'col' => 'N', 'bg' => $b, 'fg' => $f];
 
-            $filas[] = [
-                $cod,
-                $fichas[$cod]->nombre_obra ?? $nombreMov[$cod] ?? '',
-                $fichas[$cod]->cliente ?? '',
-                ucfirst($estado),
-                round($ing), round($a['propio']), round($a['bolsa']), round($mo), round($prov),
-                round($distTot), round($ajuste), round($costoTot), round($mc), $fmtPct($mcPct),
-                round($pend), round($rest),
+            $obras[] = [
+                'codigo'     => $cod,
+                'nombre'     => $fichas[$cod]->nombre_obra ?? $nombreMov[$cod] ?? '',
+                'cliente'    => $fichas[$cod]->cliente ?? '',
+                'estado'     => $estado,
+                'ingreso'    => $ing,
+                'inventario' => $a['propio'],
+                'otros'      => $a['bolsa'],
+                'mo'         => $mo,
+                'provision'  => $prov,
+                'dist_total' => $distTot,
+                'ajuste'     => $ajuste,
+                'costo_total'=> $costoTot,
+                'mc'         => $mc,
+                'mc_pct'     => $mcPct,
+                'nivel'      => $nivel,
+                'pend'       => $pend,
+                'rest'       => $rest,
+                'nota'       => $notas[$cod] ?? null,
             ];
 
             $t['ing'] += $ing; $t['c6base'] += $c6base; $t['propio'] += $a['propio']; $t['bolsa'] += $a['bolsa'];
@@ -3030,10 +3024,61 @@ class DistribucionCostosController extends Controller
             $t['costoTot'] += $costoTot; $t['mc'] += $mc; $t['pend'] += $pend; $t['rest'] += $rest;
         }
 
-        $mcPctTot = $t['ing'] != 0 ? ($t['mc'] / $t['ing'] * 100) : null;
+        $t['mc_pct'] = $t['ing'] != 0 ? ($t['mc'] / $t['ing'] * 100) : null;
+
+        return ['obras' => $obras, 'totales' => $t];
+    }
+
+    /**
+     * Reporte Excel POR OBRA de una distribución: lo aplicado en cada obra (propio y
+     * desde bolsas) y cómo quedó (ingreso, costo, margen del mes, inventario en tránsito
+     * pendiente/restante y estado). Se genera desde una distribución guardada.
+     */
+    public function reporteObras(Request $request, Distribucion $distribucion)
+    {
+        abort_unless($request->user()->puedeVerModulo('operacion'), 403,
+            'No tienes permiso para ver Operación.');
+
+        $mes = (int) $distribucion->mes;
+        $anio = (int) $distribucion->anio;
+        $dep = $distribucion->departamento;
+
+        $detalle = $this->detalleObrasDistribucion($distribucion);
+
+        // Números CRUDOS en las columnas de valores (el formato de miles lo pone Excel);
+        // escribir texto "600.000" haría que Excel lo lea como 600. El % va como texto.
+        // Los COMPONENTES distribuidos (propio, otros costos, MO, provisión) van ANTES del margen
+        // y afectan el costo total → el margen baja con MO/provisión, igual que la tarjeta.
+        $head = ['Código', 'Proyecto', 'Cliente', 'Estado', 'Ingreso del mes',
+            'Inventario en tránsito aplicado al costo', 'Otros Costos', 'Costos MO', 'Provisión',
+            'TOTAL distribuido en la OT', 'Ajuste contable (reverso)', 'Costo total del mes',
+            'Margen del mes ($)', 'Margen del mes (%)', 'Inventario en transito por aplicar', 'Saldo Inventario en Tránsito'];
+        $filas  = [$head];
+        $pintar = [];       // celdas de "Margen del mes (%)" (col N) a pintar con el semáforo
+        $fila   = 1;        // fila 1 = encabezado; los datos arrancan en la 2
+        $fmtPct = fn ($v) => $v === null ? '—' : number_format($v, 1, ',', '.').'%';
+        $hex    = fn ($nivel) => [
+            ltrim(\App\Services\DistribucionService::COLORES_SEMAFORO[$nivel][0], '#'),
+            ltrim(\App\Services\DistribucionService::COLORES_SEMAFORO[$nivel][1], '#'),
+        ];
+
+        foreach ($detalle['obras'] as $o) {
+            $fila++;
+            [$b, $f] = $hex($o['nivel']);
+            $pintar[] = ['fila' => $fila, 'col' => 'N', 'bg' => $b, 'fg' => $f];
+
+            $filas[] = [
+                $o['codigo'], $o['nombre'], $o['cliente'], ucfirst($o['estado']),
+                round($o['ingreso']), round($o['inventario']), round($o['otros']), round($o['mo']), round($o['provision']),
+                round($o['dist_total']), round($o['ajuste']), round($o['costo_total']), round($o['mc']), $fmtPct($o['mc_pct']),
+                round($o['pend']), round($o['rest']),
+            ];
+        }
+
+        $t = $detalle['totales'];
         $filas[] = ['TOTAL', '', '', '', round($t['ing']), round($t['propio']),
             round($t['bolsa']), round($t['mo']), round($t['prov']), round($t['distTot']),
-            round($t['ajuste']), round($t['costoTot']), round($t['mc']), $fmtPct($mcPctTot),
+            round($t['ajuste']), round($t['costoTot']), round($t['mc']), $fmtPct($t['mc_pct']),
             round($t['pend']), round($t['rest'])];
 
         // Columnas de dinero (número crudo); la N (Margen %) va como texto y pintada con el semáforo.
@@ -3284,6 +3329,12 @@ class DistribucionCostosController extends Controller
             // cuando contabilidad aplica el plano. Puede faltar en envíos previos a esta función.
             'bolsas'     => is_array($snap['bolsas'] ?? null) ? array_values($snap['bolsas']) : [],
             'informe'    => (bool) in_array($version->evento, ['enviado', 'reenviado'], true),
+            // Detalle POR OBRA congelado: se reconstruye desde AplicacionCosto de la distribución
+            // enviada (congelado, no cambia al aplicar el plano) + provisión / MO / notas del período.
+            // Solo en el informe (enviado/reenviado); si no hay distribución asociada, queda null.
+            'detalleObras' => ($version->distribucion && in_array($version->evento, ['enviado', 'reenviado'], true))
+                ? $this->detalleObrasDistribucion($version->distribucion)
+                : null,
         ];
 
         if ($formato === 'excel') {

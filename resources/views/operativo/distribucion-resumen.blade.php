@@ -109,4 +109,82 @@
 </div>
 @endif
 
+@if(!empty($detalleObras['obras']))
+{{-- Detalle POR OBRA congelado: las cifras tal como se enviaron a contabilidad. Se reconstruye desde
+     AplicacionCosto de la distribución enviada + provisión / MO / notas del período. No cambia cuando
+     contabilidad aplica el plano. Solo lectura. --}}
+@php
+    $pct = fn ($v) => $v === null ? '—' : number_format($v, 1, ',', '.').'%';
+    $semaforo = \App\Services\DistribucionService::COLORES_SEMAFORO;
+    $tot = $detalleObras['totales'];
+@endphp
+<div class="card" style="margin-top:1rem;overflow-x:auto">
+    <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px;gap:10px;flex-wrap:wrap">
+        <div style="font-size:12px;font-weight:700;color:#1B3F6E">Detalle por obra (congelado al enviar) · {{ count($detalleObras['obras']) }} obras</div>
+        <div style="font-size:10.5px;color:#95A0AF">Las cifras no cambian aunque contabilidad aplique el plano.</div>
+    </div>
+    <table style="width:100%;border-collapse:collapse;font-size:11.5px">
+        <thead>
+            <tr style="text-align:right;color:#6B7686;border-bottom:2px solid #E5E9F0">
+                <th style="text-align:left;padding:6px 8px;position:sticky;left:0;background:#fff">Código</th>
+                <th style="text-align:left;padding:6px 8px">Proyecto</th>
+                <th style="text-align:left;padding:6px 8px">Estado</th>
+                <th style="padding:6px 8px">Ingreso del mes</th>
+                <th style="padding:6px 8px">Inventario en tránsito</th>
+                <th style="padding:6px 8px">Otros costos</th>
+                <th style="padding:6px 8px">Mano de obra</th>
+                <th style="padding:6px 8px">Provisión</th>
+                <th style="padding:6px 8px">TOTAL distribuido</th>
+                <th style="padding:6px 8px">Costo total del mes</th>
+                <th style="padding:6px 8px">Margen del mes ($)</th>
+                <th style="padding:6px 8px">Margen (%)</th>
+                <th style="padding:6px 8px">Inv. por aplicar</th>
+                <th style="padding:6px 8px">Saldo en tránsito</th>
+                <th style="text-align:left;padding:6px 8px">Notas del coordinador</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach($detalleObras['obras'] as $o)
+            @php([$bg, $fg] = $semaforo[$o['nivel']] ?? ['#F3F4F6', '#6B7280'])
+            <tr style="text-align:right;border-bottom:1px solid #F1F3F7">
+                <td style="text-align:left;padding:5px 8px;font-weight:700;color:#1B4C7A;position:sticky;left:0;background:#fff">{{ $o['codigo'] }}</td>
+                <td style="text-align:left;padding:5px 8px;color:#374151;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ $o['nombre'] }}</td>
+                <td style="text-align:left;padding:5px 8px;color:#6B7686">{{ ucfirst($o['estado']) }}</td>
+                <td style="padding:5px 8px;color:#1B4C7A">{{ $fmt($o['ingreso']) }}</td>
+                <td style="padding:5px 8px;color:#374151">{{ $fmt($o['inventario']) }}</td>
+                <td style="padding:5px 8px;color:#374151">{{ $fmt($o['otros']) }}</td>
+                <td style="padding:5px 8px;color:#5B3FA8">{{ $fmt($o['mo']) }}</td>
+                <td style="padding:5px 8px;color:#374151">{{ $fmt($o['provision']) }}</td>
+                <td style="padding:5px 8px;font-weight:700;color:#1B4C7A">{{ $fmt($o['dist_total']) }}</td>
+                <td style="padding:5px 8px;color:#374151">{{ $fmt($o['costo_total']) }}</td>
+                <td style="padding:5px 8px;font-weight:600;color:{{ $o['mc'] < 0 ? '#A52020' : '#15803D' }}">{{ $fmt($o['mc']) }}</td>
+                <td style="padding:5px 8px"><span style="display:inline-block;padding:2px 7px;border-radius:6px;font-weight:700;background:{{ $bg }};color:{{ $fg }}">{{ $pct($o['mc_pct']) }}</span></td>
+                <td style="padding:5px 8px;color:#95A0AF">{{ $fmt($o['pend']) }}</td>
+                <td style="padding:5px 8px;color:#95A0AF">{{ $fmt($o['rest']) }}</td>
+                <td style="text-align:left;padding:5px 8px;color:#6B7686;max-width:260px;white-space:normal">{{ $o['nota'] ?: '—' }}</td>
+            </tr>
+            @endforeach
+        </tbody>
+        <tfoot>
+            <tr style="text-align:right;font-weight:800;color:#1B3F6E;border-top:2px solid #E5E9F0;background:#F8FAFC">
+                <td style="text-align:left;padding:7px 8px;position:sticky;left:0;background:#F8FAFC">TOTAL</td>
+                <td colspan="2"></td>
+                <td style="padding:7px 8px">{{ $fmt($tot['ing']) }}</td>
+                <td style="padding:7px 8px">{{ $fmt($tot['propio']) }}</td>
+                <td style="padding:7px 8px">{{ $fmt($tot['bolsa']) }}</td>
+                <td style="padding:7px 8px">{{ $fmt($tot['mo']) }}</td>
+                <td style="padding:7px 8px">{{ $fmt($tot['prov']) }}</td>
+                <td style="padding:7px 8px">{{ $fmt($tot['distTot']) }}</td>
+                <td style="padding:7px 8px">{{ $fmt($tot['costoTot']) }}</td>
+                <td style="padding:7px 8px;color:{{ $tot['mc'] < 0 ? '#A52020' : '#15803D' }}">{{ $fmt($tot['mc']) }}</td>
+                <td style="padding:7px 8px">{{ $pct($tot['mc_pct']) }}</td>
+                <td style="padding:7px 8px">{{ $fmt($tot['pend']) }}</td>
+                <td style="padding:7px 8px">{{ $fmt($tot['rest']) }}</td>
+                <td></td>
+            </tr>
+        </tfoot>
+    </table>
+</div>
+@endif
+
 @endsection
