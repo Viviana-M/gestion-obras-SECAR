@@ -123,6 +123,11 @@
         <div style="font-size:12px;font-weight:700;color:#1B3F6E">Detalle por obra (congelado al enviar) · {{ count($detalleObras['obras']) }} obras</div>
         <div style="font-size:10.5px;color:#95A0AF">Las cifras no cambian aunque contabilidad aplique el plano.</div>
     </div>
+    @unless($notasCongeladas ?? false)
+    <div style="font-size:11px;color:#92400E;background:#FFFBEB;border:1px solid #FDE68A;border-radius:8px;padding:7px 11px;margin-bottom:10px">
+        ⚠️ Notas no congeladas (envío previo al cambio): se muestran las observaciones actuales del período, que pueden haber cambiado desde el envío.
+    </div>
+    @endunless
     <table style="width:100%;border-collapse:collapse;font-size:11.5px">
         <thead>
             <tr style="text-align:right;color:#6B7686;border-bottom:2px solid #E5E9F0">
