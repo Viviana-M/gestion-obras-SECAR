@@ -2877,6 +2877,18 @@ class DistribucionCostosController extends Controller
                 (int) $distribucion->anio,
                 (int) $distribucion->mes
             );
+
+            // Congelar también las NOTAS del coordinador (observaciones_obra) del período, de las obras
+            // de este departamento. El informe congelado lee ESTAS notas, no las actuales: así quedan
+            // tal como estaban al enviar aunque después se editen. Clave: codigo_proyecto → observación.
+            $mes  = (int) $distribucion->mes;
+            $anio = (int) $distribucion->anio;
+            $dep  = $distribucion->departamento;
+            $snapshot['notas'] = ObservacionObra::where('mes', $mes)->where('anio', $anio)
+                ->get()
+                ->filter(fn ($o) => \App\Models\User::departamentoDeCodigo((string) $o->codigo_proyecto) === $dep)
+                ->mapWithKeys(fn ($o) => [$o->codigo_proyecto => (string) $o->observacion])
+                ->all();
         }
 
         DistribucionVersion::create([
@@ -2897,7 +2909,7 @@ class DistribucionCostosController extends Controller
      *
      * @return array{obras: array<int,array<string,mixed>>, totales: array<string,float|null>}
      */
-    private function detalleObrasDistribucion(Distribucion $distribucion): array
+    private function detalleObrasDistribucion(Distribucion $distribucion, ?array $notasCongeladas = null): array
     {
         $mes = (int) $distribucion->mes;
         $anio = (int) $distribucion->anio;
@@ -2953,9 +2965,13 @@ class DistribucionCostosController extends Controller
         $fichas    = FichaProyecto::whereIn('codigo_proyecto', $codigos)->get()->keyBy('codigo_proyecto');
         $nombreMov = RegistroFinanciero::whereIn('codigo_proyecto', $codigos)->pluck('nombre_proyecto', 'codigo_proyecto');
         $estados   = ObraEstado::whereIn('codigo_proyecto', $codigos)->pluck('estado', 'codigo_proyecto');
-        // Notas del coordinador por obra (del período). Se muestran en el informe congelado.
-        $notas     = ObservacionObra::where('mes', $mes)->where('anio', $anio)
-            ->whereIn('codigo_proyecto', $codigos)->pluck('observacion', 'codigo_proyecto');
+        // Notas del coordinador por obra. Si se reciben notas CONGELADAS (snapshot tomado al enviar), se
+        // usan ESAS — así el informe no cambia aunque después se editen las observaciones. Si no (envío
+        // previo al congelado, o reporte en vivo), se leen las observaciones_obra actuales del período.
+        $notas = $notasCongeladas !== null
+            ? collect($notasCongeladas)
+            : ObservacionObra::where('mes', $mes)->where('anio', $anio)
+                ->whereIn('codigo_proyecto', $codigos)->pluck('observacion', 'codigo_proyecto');
 
         // Costo del mes en cuenta 6 separado por origen: base (operaciones: biable, envíos previos)
         // vs. AJUSTE CONTABLE (reversos/compensaciones aplicados por contabilidad). El ajuste no es
@@ -3330,11 +3346,13 @@ class DistribucionCostosController extends Controller
             'bolsas'     => is_array($snap['bolsas'] ?? null) ? array_values($snap['bolsas']) : [],
             'informe'    => (bool) in_array($version->evento, ['enviado', 'reenviado'], true),
             // Detalle POR OBRA congelado: se reconstruye desde AplicacionCosto de la distribución
-            // enviada (congelado, no cambia al aplicar el plano) + provisión / MO / notas del período.
-            // Solo en el informe (enviado/reenviado); si no hay distribución asociada, queda null.
+            // enviada (congelado, no cambia al aplicar el plano) + provisión / MO del período. Las NOTAS
+            // se toman del snapshot tomado AL ENVIAR (congeladas); si el envío es previo al congelado y no
+            // hay snapshot de notas, se usan las actuales y la vista avisa que no están congeladas.
             'detalleObras' => ($version->distribucion && in_array($version->evento, ['enviado', 'reenviado'], true))
-                ? $this->detalleObrasDistribucion($version->distribucion)
+                ? $this->detalleObrasDistribucion($version->distribucion, is_array($snap['notas'] ?? null) ? $snap['notas'] : null)
                 : null,
+            'notasCongeladas' => is_array($snap['notas'] ?? null),
         ];
 
         if ($formato === 'excel') {
