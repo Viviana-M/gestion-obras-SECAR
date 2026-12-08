@@ -336,6 +336,52 @@ class ConsultaProyectosGerenciaTest extends TestCase
     }
 
     #[Test]
+    public function proyectos_cerrados_filtra_por_fecha_de_cierre_hasta_el_mes(): void
+    {
+        $this->homolog('14200105', 'EQU-MAT-SUM');
+        $this->ingreso('C-900', 1000000, 7, 2026);
+        FichaProyecto::create(['codigo_proyecto' => 'C-900', 'nombre_obra' => 'Cerrada en agosto']);
+        ProyectoCerrado::create(['codigo_proyecto' => 'C-900', 'tipo_cierre' => 'total',
+            'fecha_cierre' => '2026-08-10', 'user_id' => $this->gerente()->id]);
+
+        // Julio: aún no estaba cerrada → no aparece en Cerrados.
+        $jul = collect($this->actingAs($this->gerente())
+            ->get(route('financiero.proyectos.cerrados', ['mes' => 7, 'anio' => 2026]))
+            ->viewData('obras'))->pluck('codigo')->all();
+        $this->assertSame([], $jul);
+
+        // Agosto: ya cerrada → aparece.
+        $ago = collect($this->actingAs($this->gerente())
+            ->get(route('financiero.proyectos.cerrados', ['mes' => 8, 'anio' => 2026]))
+            ->viewData('obras'))->pluck('codigo')->all();
+        $this->assertSame(['C-900'], $ago);
+    }
+
+    #[Test]
+    public function margen_muestra_abierta_la_que_se_cerro_despues_del_mes(): void
+    {
+        $this->homolog('14200105', 'EQU-MAT-SUM');
+        $this->ingreso('C-700', 1000000, 7, 2026);
+        $this->saldo14('C-700', -500000, 7, 2026);   // saldo por distribuir en julio
+        FichaProyecto::create(['codigo_proyecto' => 'C-700', 'nombre_obra' => 'Se cierra en agosto']);
+        ProyectoCerrado::create(['codigo_proyecto' => 'C-700', 'tipo_cierre' => 'total',
+            'fecha_cierre' => '2026-08-10', 'user_id' => $this->gerente()->id]);
+
+        // Julio: estaba ABIERTA (se cerró después) → aparece en Margen como abierta.
+        $jul = collect($this->actingAs($this->gerente())
+            ->get(route('financiero.proyectos', ['mes' => 7, 'anio' => 2026]))
+            ->viewData('obras'))->keyBy('codigo');
+        $this->assertArrayHasKey('C-700', $jul->all());
+        $this->assertSame('abierta', $jul['C-700']['estado_obra']);
+
+        // Agosto: ya cerrada → NO aparece en Margen.
+        $ago = collect($this->actingAs($this->gerente())
+            ->get(route('financiero.proyectos', ['mes' => 8, 'anio' => 2026]))
+            ->viewData('obras'))->pluck('codigo')->all();
+        $this->assertNotContains('C-700', $ago);
+    }
+
+    #[Test]
     public function filtra_por_departamento_tipo_y_responsable(): void
     {
         $this->seedEsc();

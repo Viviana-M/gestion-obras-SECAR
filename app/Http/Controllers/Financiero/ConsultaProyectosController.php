@@ -245,12 +245,18 @@ class ConsultaProyectosController extends Controller
      */
     private function datos(int $mes, int $anio, ?string $departamento, string $tipo, ?string $responsable, string $q, bool $ocultarCeros = false, bool $soloCerradas = false): array
     {
-        // Cerradas por cierre contable (proyectos_cerrados) o estado manual cerrada/cerrada_total.
-        $cerradas     = ProyectoCerrado::pluck('codigo_proyecto')->flip();
+        // Cerradas AL CORTE del mes: cierre contable con fecha_cierre <= fin del mes (o sin fecha), más
+        // estado manual cerrada/cerrada_total (sin fecha → se consideran cerradas en cualquier mes). Así
+        // el filtro de mes es "a esa fecha": una obra cerrada en agosto estaba ABIERTA en julio.
+        $finMes = \Illuminate\Support\Carbon::create($anio, $mes, 1)->endOfMonth()->toDateString();
+        $cerradas = ProyectoCerrado::where(function ($q) use ($finMes) {
+                $q->whereNull('fecha_cierre')->orWhereDate('fecha_cierre', '<=', $finMes);
+            })->pluck('codigo_proyecto')->flip();
         $estadoManual = ObraEstado::pluck('estado', 'codigo_proyecto');
+        $cerradaManual = fn ($cod) => in_array($estadoManual[$cod] ?? null, ['cerrada', 'cerrada_total'], true);
 
         if ($soloCerradas) {
-            // Pantalla "Proyectos cerrados": el universo son las obras CERRADAS.
+            // Pantalla "Proyectos cerrados": universo = obras cerradas HASTA ese mes.
             $codsCerr = ObraEstado::whereIn('estado', ['cerrada', 'cerrada_total'])->pluck('codigo_proyecto')->all();
             $codigos = array_values(array_unique(array_merge($cerradas->keys()->all(), $codsCerr)));
         } else {
@@ -305,9 +311,9 @@ class ConsultaProyectosController extends Controller
             $codU = strtoupper(trim((string) $cod));
             if (collect(self::PREFIJOS_EXCLUIDOS)->contains(fn ($px) => str_starts_with($codU, $px))) continue;
 
-            // Estado de la obra en el sistema (para el badge): Abierta / Parcial / Cerrado.
+            // Estado de la obra AL CORTE del mes (para el badge y el filtro): Abierta / Parcial / Cerrado.
             $em = $estadoManual[$cod] ?? null;
-            $esCerrada = isset($cerradas[$cod]) || in_array($em, ['cerrada', 'cerrada_total'], true);
+            $esCerrada = isset($cerradas[$cod]) || $cerradaManual($cod);
             $estadoObra = $esCerrada ? 'cerrada'
                         : (in_array($em, ['cerrada_parcial', 'parcial'], true) ? 'parcial' : 'abierta');
 

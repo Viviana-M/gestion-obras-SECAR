@@ -37,8 +37,8 @@
 
 <x-page-banner :title="$titulo" :icon="$esCerrados ? '🔒' : '📊'" :badge="$departamento ? ucfirst($departamento) : null">
     @if($esCerrados)
-    Consulta de gerencia (<b>solo lectura</b>): obras <b>Cerradas</b> y su esquema de costos <b>acumulado al corte</b>
-    de la fecha. Nombre de la OT y cliente desde el cierre. Misma vista que «Margen por proyecto», pero con los proyectos cerrados.
+    Consulta de gerencia (<b>solo lectura</b>): obras <b>cerradas hasta el mes elegido</b> y su esquema de costos
+    <b>acumulado al corte</b> de la fecha. Nombre de la OT y cliente desde el cierre. Misma vista que «Margen por proyecto».
     @else
     Consulta de gerencia (<b>solo lectura</b>): margen real por obra y su esquema de costos <b>acumulado al corte</b>
     de la fecha. Responsable tomado de la ficha; compara el margen ofertado vs el real.
