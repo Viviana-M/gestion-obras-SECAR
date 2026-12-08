@@ -307,6 +307,35 @@ class ConsultaProyectosGerenciaTest extends TestCase
     }
 
     #[Test]
+    public function proyectos_cerrados_muestra_solo_las_cerradas(): void
+    {
+        $this->homolog('14200105', 'EQU-MAT-SUM');
+        // Abierta (con saldo por distribuir): aparece en Margen, NO en Cerrados.
+        $this->ingreso('C-700', 1000000, 7, 2026);
+        $this->saldo14('C-700');
+        // Cerrada (cierre contable): aparece en Cerrados, NO en Margen.
+        $this->ingreso('C-900', 2000000, 7, 2026);
+        $this->costo('C-900', '14200105', 500000, 7, 2026);
+        FichaProyecto::create(['codigo_proyecto' => 'C-900', 'nombre_obra' => 'Obra Cerrada']);
+        ProyectoCerrado::create(['codigo_proyecto' => 'C-900', 'tipo_cierre' => 'total', 'user_id' => $this->gerente()->id]);
+
+        // Margen por proyecto: solo la abierta.
+        $margen = collect($this->actingAs($this->gerente())
+            ->get(route('financiero.proyectos', ['mes' => 7, 'anio' => 2026]))
+            ->viewData('obras'))->pluck('codigo')->all();
+        $this->assertSame(['C-700'], $margen);
+
+        // Proyectos cerrados: solo la cerrada, con su estado.
+        $resp = $this->actingAs($this->gerente())
+            ->get(route('financiero.proyectos.cerrados', ['mes' => 7, 'anio' => 2026]));
+        $resp->assertOk();
+        $resp->assertSee('Proyectos cerrados', false);
+        $cods = collect($resp->viewData('obras'))->keyBy('codigo');
+        $this->assertSame(['C-900'], $cods->keys()->all());
+        $this->assertSame('cerrada', $cods['C-900']['estado_obra']);
+    }
+
+    #[Test]
     public function filtra_por_departamento_tipo_y_responsable(): void
     {
         $this->seedEsc();

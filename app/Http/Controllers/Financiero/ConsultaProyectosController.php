@@ -37,7 +37,19 @@ class ConsultaProyectosController extends Controller
         $this->svc = new DistribucionService();
     }
 
+    /** Margen por proyecto: obras ABIERTAS/parciales (con saldo por distribuir). */
     public function index(Request $request)
+    {
+        return $this->pantalla($request, false);
+    }
+
+    /** Proyectos cerrados: misma vista de tarjetas, pero consultando los CERRADOS. */
+    public function cerrados(Request $request)
+    {
+        return $this->pantalla($request, true);
+    }
+
+    private function pantalla(Request $request, bool $soloCerradas)
     {
         [$mes, $anio] = $this->periodo($request);
         $departamento = $request->get('departamento');
@@ -46,7 +58,7 @@ class ConsultaProyectosController extends Controller
         $q            = trim((string) $request->get('q', ''));
         $ocultarCeros = $request->boolean('ocultar_ceros');
 
-        $d = $this->datos($mes, $anio, $departamento, $tipo, $responsable, $q, $ocultarCeros);
+        $d = $this->datos($mes, $anio, $departamento, $tipo, $responsable, $q, $ocultarCeros, $soloCerradas);
 
         return view('financiero.consulta-proyectos', [
             'obras'        => $d['obras'],
@@ -60,14 +72,29 @@ class ConsultaProyectosController extends Controller
             'responsable'  => $responsable,
             'q'            => $q,
             'ocultarCeros' => $ocultarCeros,
+            // Config de pantalla (Margen vs Cerrados), reutilizando la misma vista.
+            'esCerrados'   => $soloCerradas,
+            'titulo'       => $soloCerradas ? 'Proyectos cerrados' : 'Margen por proyecto',
+            'rutaIndex'    => $soloCerradas ? 'financiero.proyectos.cerrados' : 'financiero.proyectos',
+            'rutaExcel'    => $soloCerradas ? 'financiero.proyectos.cerrados.excel' : 'financiero.proyectos.excel',
         ]);
     }
 
     public function excel(Request $request)
     {
+        return $this->descargarExcel($request, false);
+    }
+
+    public function cerradosExcel(Request $request)
+    {
+        return $this->descargarExcel($request, true);
+    }
+
+    private function descargarExcel(Request $request, bool $soloCerradas)
+    {
         [$mes, $anio] = $this->periodo($request);
         $d = $this->datos($mes, $anio, $request->get('departamento'), $request->get('tipo', 'todos'),
-            $request->get('responsable'), trim((string) $request->get('q', '')), $request->boolean('ocultar_ceros'));
+            $request->get('responsable'), trim((string) $request->get('q', '')), $request->boolean('ocultar_ceros'), $soloCerradas);
 
         // Si llegan códigos seleccionados (multiselección en pantalla), el Excel baja SOLO esos y
         // recalcula los totales para el grupo elegido.
@@ -108,10 +135,11 @@ class ConsultaProyectosController extends Controller
         $filas[] = $filaT;
 
         $depTag = $request->get('departamento') ?: 'todos';
+        $pref   = $soloCerradas ? 'Proyectos_cerrados_' : 'Proyectos_gerencia_';
 
         return Excel::download(
             new \App\Exports\ConsultaProyectosExport($filas),
-            'Proyectos_gerencia_'.$depTag.'_'.$anio.sprintf('%02d', $mes).'.xlsx'
+            $pref.$depTag.'_'.$anio.sprintf('%02d', $mes).'.xlsx'
         );
     }
 
@@ -215,11 +243,20 @@ class ConsultaProyectosController extends Controller
      *
      * @return array{obras: array<int,array<string,mixed>>, totales: array<string,mixed>, responsables: array<int,string>}
      */
-    private function datos(int $mes, int $anio, ?string $departamento, string $tipo, ?string $responsable, string $q, bool $ocultarCeros = false): array
+    private function datos(int $mes, int $anio, ?string $departamento, string $tipo, ?string $responsable, string $q, bool $ocultarCeros = false, bool $soloCerradas = false): array
     {
-        // Mismas obras que ve Operaciones en Distribución de costos: proyectos con saldo por distribuir
-        // (cuenta 1420 neto ≥ $1) al corte = "abiertos a ese mes" — no todo el portafolio.
-        $codigos = $this->svc->codigosConSaldoPorDistribuir($anio, $mes);
+        // Cerradas por cierre contable (proyectos_cerrados) o estado manual cerrada/cerrada_total.
+        $cerradas     = ProyectoCerrado::pluck('codigo_proyecto')->flip();
+        $estadoManual = ObraEstado::pluck('estado', 'codigo_proyecto');
+
+        if ($soloCerradas) {
+            // Pantalla "Proyectos cerrados": el universo son las obras CERRADAS.
+            $codsCerr = ObraEstado::whereIn('estado', ['cerrada', 'cerrada_total'])->pluck('codigo_proyecto')->all();
+            $codigos = array_values(array_unique(array_merge($cerradas->keys()->all(), $codsCerr)));
+        } else {
+            // Margen por proyecto: proyectos con saldo por distribuir al corte = "abiertos a ese mes".
+            $codigos = $this->svc->codigosConSaldoPorDistribuir($anio, $mes);
+        }
 
         // Esquema P&L (ingreso/costos) ACUMULADO al corte: el margen real de cada obra a la fecha
         // elegida (el corte por mes solo distorsiona, porque los costos llegan desfasados del ingreso).
@@ -248,11 +285,6 @@ class ConsultaProyectosController extends Controller
         $responsables = $fichas->pluck('responsable_obra')->map(fn ($r) => trim((string) $r))
             ->filter()->unique()->sort()->values()->all();
 
-        // Una obra está CERRADA si tiene cierre contable (proyectos_cerrados) o su estado manual es
-        // 'cerrada'. Gerencia solo ve Abiertas y Parciales (se excluyen las Cerradas).
-        $cerradas     = ProyectoCerrado::pluck('codigo_proyecto')->flip();
-        $estadoManual = ObraEstado::pluck('estado', 'codigo_proyecto');
-
         $obras = [];
         $tot = ['ingreso' => 0.0, 'cat' => array_fill_keys(self::CATS, 0.0), 'total_costo' => 0.0, 'mc' => 0.0];
 
@@ -273,13 +305,15 @@ class ConsultaProyectosController extends Controller
             $codU = strtoupper(trim((string) $cod));
             if (collect(self::PREFIJOS_EXCLUIDOS)->contains(fn ($px) => str_starts_with($codU, $px))) continue;
 
-            // Excluir las Cerradas: solo se muestran Abiertas y Parciales.
-            if (isset($cerradas[$cod]) || ($estadoManual[$cod] ?? null) === 'cerrada') continue;
-
-            // Estado de la obra en el sistema (para mostrarlo en la tarjeta): Abierta / Parcial / Cerrado.
+            // Estado de la obra en el sistema (para el badge): Abierta / Parcial / Cerrado.
             $em = $estadoManual[$cod] ?? null;
-            $estadoObra = (isset($cerradas[$cod]) || in_array($em, ['cerrada', 'cerrada_total'], true)) ? 'cerrada'
+            $esCerrada = isset($cerradas[$cod]) || in_array($em, ['cerrada', 'cerrada_total'], true);
+            $estadoObra = $esCerrada ? 'cerrada'
                         : (in_array($em, ['cerrada_parcial', 'parcial'], true) ? 'parcial' : 'abierta');
+
+            // Margen por proyecto: solo Abiertas/Parciales. Proyectos cerrados: solo las Cerradas.
+            if (! $soloCerradas && $esCerrada) continue;
+            if ($soloCerradas && ! $esCerrada) continue;
 
             // Opción de gerencia: ocultar proyectos sin movimiento en el mes (ingreso y costo en $0).
             if ($ocultarCeros && abs($pnl['ingreso']) < 0.5 && abs($pnl['total_costo']) < 0.5) continue;

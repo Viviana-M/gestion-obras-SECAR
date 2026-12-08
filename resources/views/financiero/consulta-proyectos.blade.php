@@ -1,6 +1,6 @@
 @extends('layouts.app')
 
-@section('title', 'Margen por proyecto')
+@section('title', $titulo ?? 'Margen por proyecto')
 
 @section('content')
 <style>
@@ -25,14 +25,25 @@
     // Estado de la obra en el sistema (badge).
     $estLabel = ['abierta' => 'Abierta', 'parcial' => 'Parcial', 'cerrada' => 'Cerrado'];
     $estCol   = ['abierta' => ['#DCFCE7', '#15803D'], 'parcial' => ['#FEF3C7', '#B45309'], 'cerrada' => ['#F3F4F6', '#6B7280']];
+    // Config de pantalla (Margen por proyecto vs Proyectos cerrados), reutilizando esta misma vista.
+    $esCerrados = $esCerrados ?? false;
+    $rutaIndex  = $rutaIndex ?? 'financiero.proyectos';
+    $rutaExcel  = $rutaExcel ?? 'financiero.proyectos.excel';
+    $titulo     = $titulo ?? 'Margen por proyecto';
+    $guiaKey    = $esCerrados ? 'cerrados_guia_v1' : 'margen_guia_v1';
     // URL base del Excel (con filtros actuales, SIN códigos: el JS agrega los seleccionados).
-    $excelBase = route('financiero.proyectos.excel', ['mes'=>$mes,'anio'=>$anio,'departamento'=>$departamento,'tipo'=>$tipo,'responsable'=>$responsable,'q'=>$q,'ocultar_ceros'=>$ocultarCeros ? 1 : null]);
+    $excelBase = route($rutaExcel, ['mes'=>$mes,'anio'=>$anio,'departamento'=>$departamento,'tipo'=>$tipo,'responsable'=>$responsable,'q'=>$q,'ocultar_ceros'=>$ocultarCeros ? 1 : null]);
 @endphp
 
-<x-page-banner title="Margen por proyecto" icon="📊" :badge="$departamento ? ucfirst($departamento) : null">
+<x-page-banner :title="$titulo" :icon="$esCerrados ? '🔒' : '📊'" :badge="$departamento ? ucfirst($departamento) : null">
+    @if($esCerrados)
+    Consulta de gerencia (<b>solo lectura</b>): obras <b>Cerradas</b> y su esquema de costos <b>acumulado al corte</b>
+    de la fecha. Nombre de la OT y cliente desde el cierre. Misma vista que «Margen por proyecto», pero con los proyectos cerrados.
+    @else
     Consulta de gerencia (<b>solo lectura</b>): margen real por obra y su esquema de costos <b>acumulado al corte</b>
     de la fecha. Responsable tomado de la ficha; compara el margen ofertado vs el real.
     Muestra solo obras <b>Abiertas y Parciales</b> con saldo por distribuir a ese corte (las Cerradas van por otra consulta).
+    @endif
 </x-page-banner>
 
 @if(session('success'))
@@ -42,7 +53,7 @@
 <div style="background:#FEF2F2;border:1px solid #FECACA;border-radius:8px;padding:10px 14px;font-size:13px;color:#DC2626;margin:1rem 0">{{ session('error') }}</div>
 @endif
 
-@if(auth()->user()?->esGerencia())
+@if(auth()->user()?->esGerencia() && ! $esCerrados)
 <details class="card" style="margin:1rem 0;padding:14px 16px">
     <summary style="cursor:pointer;font-size:13px;font-weight:600;color:#1B3F6E;list-style:none;display:inline-flex;align-items:center;gap:6px">⬆ Importar responsables</summary>
     <form method="POST" action="{{ route('financiero.proyectos.importar-responsables') }}" enctype="multipart/form-data"
@@ -59,7 +70,7 @@
 @endif
 
 <x-filtros-panel>
-    <form method="GET" action="{{ route('financiero.proyectos') }}" id="form-filtros"
+    <form method="GET" action="{{ route($rutaIndex) }}" id="form-filtros"
           style="display:flex;gap:14px;align-items:flex-end;flex-wrap:wrap">
         <button type="submit" class="btn-filtrar" style="order:-1">
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
@@ -250,7 +261,7 @@
 <div id="guia-overlay" style="display:none;position:fixed;inset:0;background:rgba(17,24,39,.55);z-index:60;align-items:center;justify-content:center;padding:18px">
     <div class="guia-fade" style="background:#fff;border-radius:16px;max-width:460px;width:100%;padding:24px;box-shadow:0 20px 60px rgba(0,0,0,.3)">
         <div style="font-size:34px;line-height:1;margin-bottom:8px">👋</div>
-        <h2 style="font-size:18px;font-weight:800;color:#1B3F6E;margin:0 0 4px">Renovamos «Margen por proyecto»</h2>
+        <h2 style="font-size:18px;font-weight:800;color:#1B3F6E;margin:0 0 4px">Renovamos «{{ $titulo }}»</h2>
         <p style="font-size:13px;color:#6B7280;margin:0 0 14px">Acá vas a poder consultar, rápido y claro:</p>
         <ul style="list-style:none;padding:0;margin:0 0 16px;display:flex;flex-direction:column;gap:10px">
             <li style="display:flex;gap:10px;font-size:13px;color:#374151"><span style="font-size:16px">📊</span><span>El <b>esquema de costos</b> de cada obra: tocá <b>«Ver esquema de costos»</b> en la tarjeta (o <b>«Expandir todos»</b> arriba).</span></li>
@@ -305,10 +316,11 @@ function apagarPista() {
 function abrirGuia() { var g = document.getElementById('guia-overlay'); if (g) g.style.display = 'flex'; }
 function cerrarGuia() {
     var g = document.getElementById('guia-overlay'); if (g) g.style.display = 'none';
-    try { localStorage.setItem('margen_guia_v1', '1'); } catch (e) {}
+    try { localStorage.setItem(GUIA_KEY, '1'); } catch (e) {}
 }
 
 var EXCEL_BASE = @json($excelBase);
+var GUIA_KEY = @json($guiaKey);
 
 function fmtMoney(n) {
     try { return '$' + Math.round(n).toLocaleString('es-CO'); }
@@ -368,7 +380,7 @@ document.querySelectorAll('.sel-proj').forEach(function (ch) {
 // Primera visita: muestra la guía y resalta el primer botón «Ver esquema» con la manito.
 (function () {
     var vistoGuia, vistoPista;
-    try { vistoGuia = localStorage.getItem('margen_guia_v1'); vistoPista = localStorage.getItem('margen_pista_esq'); } catch (e) {}
+    try { vistoGuia = localStorage.getItem(GUIA_KEY); vistoPista = localStorage.getItem('margen_pista_esq'); } catch (e) {}
     if (!vistoGuia) abrirGuia();
     if (!vistoPista) {
         var primer = document.querySelector('.btn-esquema');
