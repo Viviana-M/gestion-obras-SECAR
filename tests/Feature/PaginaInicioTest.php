@@ -126,26 +126,29 @@ class PaginaInicioTest extends TestCase
     }
 
     #[Test]
-    public function con_costo_sin_ingreso_usa_el_costo_reconocido_no_el_inventario_por_aplicar(): void
+    public function con_costo_sin_ingreso_usa_el_saldo_1420_no_toda_la_cuenta_14(): void
     {
-        $rf = function (string $cod, string $cm, float $er) {
+        $rf = function (string $cod, string $cm, float $er, string $cuenta) {
             RegistroFinanciero::create([
-                'codigo_proyecto' => $cod, 'nombre_proyecto' => 'Proy '.$cod, 'cuenta_contable' => '61300105',
+                'codigo_proyecto' => $cod, 'nombre_proyecto' => 'Proy '.$cod, 'cuenta_contable' => $cuenta,
                 'cuenta_mayor' => $cm, 'estado_er' => $er, 'valor_debito' => 0, 'valor_credito' => 0,
                 'mes' => 7, 'anio' => 2026,
             ]);
         };
-        // Solo inventario en cuenta 14 (por aplicar), sin costo reconocido ni ingreso → NO debe aparecer
-        // (Margen por proyecto mostraría $0 al abrirla).
-        $rf('R-050', 'Costos por aplicar', -29_630_000);
-        // Con costo RECONOCIDO (cuenta 6) y sin ingreso → sí aparece.
-        $rf('C-051', 'Costos aplicados', -5_000_000);
+        // Saldo por distribuir en 1420, sin ingreso → aparece, con ese monto (= lo que muestra Margen).
+        $rf('R-050', 'Costos por aplicar', -29_630_000, '14200105');
+        // Cuenta 14 que NO es 1420 (p. ej. 1455 contrapartida), sin ingreso ni costo → NO aparece.
+        $rf('R-060', 'Costos por aplicar', -10_000_000, '14550105');
+        // Costo reconocido (cuenta 6) sin ingreso → también aparece.
+        $rf('C-051', 'Costos aplicados', -5_000_000, '61300105');
 
         $sin = collect($this->actingAs($this->usuario(['gestion_financiera' => 'ver']))
-            ->get('/dashboard?anio1=2025&anio2=2026')->viewData('sinIngreso'))->pluck('codigo')->all();
+            ->get('/dashboard?anio1=2025&anio2=2026')->viewData('sinIngreso'))->keyBy('codigo');
 
-        $this->assertNotContains('R-050', $sin);
-        $this->assertContains('C-051', $sin);
+        $this->assertArrayHasKey('R-050', $sin->all());
+        $this->assertEqualsWithDelta(29_630_000, $sin['R-050']['costo_total'], 1);
+        $this->assertArrayNotHasKey('R-060', $sin->all());   // 1455 no cuenta
+        $this->assertArrayHasKey('C-051', $sin->all());
     }
 
     #[Test]

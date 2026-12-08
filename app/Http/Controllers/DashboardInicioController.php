@@ -68,14 +68,17 @@ class DashboardInicioController extends Controller
             return false;
         };
 
-        // Agregado por proyecto ACUMULADO AL CORTE (no solo el año), igual que "Margen por proyecto":
-        // así el margen refleja toda la vida de la obra. Antes se tomaba solo $anio2 y una obra con
-        // facturación en años previos y costo este año salía como pérdida aunque en total gane.
-        $riesgoRaw = RegistroFinanciero::where(function ($q) use ($anio2, $mesCorte) {
-                $q->where('anio', '<', $anio2)
-                  ->orWhere(fn ($s) => $s->where('anio', $anio2)->where('mes', '<=', $mesCorte));
-            })
-            ->whereIn('cuenta_mayor', ['Ingreso', 'Costos aplicados', 'Costos por aplicar'])
+        // Ventana ACUMULADA AL CORTE (no solo el año), igual que "Margen por proyecto": el margen refleja
+        // toda la vida de la obra. Antes se tomaba solo $anio2 y una obra con facturación en años previos
+        // y costo este año salía como pérdida aunque en total gane.
+        $corte = function ($q) use ($anio2, $mesCorte) {
+            $q->where('anio', '<', $anio2)
+              ->orWhere(fn ($s) => $s->where('anio', $anio2)->where('mes', '<=', $mesCorte));
+        };
+
+        // Ingreso (cuenta 41) y costo RECONOCIDO (cuenta 61) por obra.
+        $riesgoRaw = RegistroFinanciero::where($corte)
+            ->whereIn('cuenta_mayor', ['Ingreso', 'Costos aplicados'])
             ->selectRaw('codigo_proyecto, nombre_proyecto, cuenta_mayor, SUM(estado_er) as total')
             ->groupBy('codigo_proyecto', 'nombre_proyecto', 'cuenta_mayor')
             ->get();
@@ -83,21 +86,26 @@ class DashboardInicioController extends Controller
         $proyAnio2 = [];
         foreach ($riesgoRaw as $r) {
             $cod = $r->codigo_proyecto;
-            if (!isset($proyAnio2[$cod])) {
-                $proyAnio2[$cod] = [
-                    'codigo'      => $cod,
-                    'nombre'      => $r->nombre_proyecto,
-                    'ingreso'     => 0,
-                    'costo'       => 0,
-                    'por_aplicar' => 0,
-                ];
-            }
+            $proyAnio2[$cod] ??= ['codigo' => $cod, 'nombre' => $r->nombre_proyecto, 'ingreso' => 0, 'costo' => 0, 'por_aplicar' => 0];
             match ($r->cuenta_mayor) {
-                'Ingreso'            => $proyAnio2[$cod]['ingreso']     += $r->total,
-                'Costos aplicados'   => $proyAnio2[$cod]['costo']       += abs($r->total),
-                'Costos por aplicar' => $proyAnio2[$cod]['por_aplicar'] += abs($r->total),
-                default              => null,
+                'Ingreso'          => $proyAnio2[$cod]['ingreso'] += $r->total,
+                'Costos aplicados' => $proyAnio2[$cod]['costo']   += abs($r->total),
+                default            => null,
             };
+        }
+
+        // "Por distribuir" = saldo de la cuenta 1420 (lo MISMO que muestra "Margen por proyecto" como
+        // saldo por distribuir), NO toda la cuenta 14. Se agrega por obra (puede haber obras que solo
+        // tengan 1420, sin ingreso ni costo reconocido).
+        $saldo1420 = RegistroFinanciero::where('cuenta_mayor', 'Costos por aplicar')
+            ->where('cuenta_contable', 'like', '1420%')
+            ->where($corte)
+            ->selectRaw('codigo_proyecto, MAX(nombre_proyecto) as nombre, SUM(estado_er) as total')
+            ->groupBy('codigo_proyecto')->get();
+        foreach ($saldo1420 as $r) {
+            $cod = $r->codigo_proyecto;
+            $proyAnio2[$cod] ??= ['codigo' => $cod, 'nombre' => $r->nombre, 'ingreso' => 0, 'costo' => 0, 'por_aplicar' => 0];
+            $proyAnio2[$cod]['por_aplicar'] = abs((float) $r->total);
         }
 
         // Prefijos de overhead/administrativos (no son obras): se ocultan del panel de riesgo.
@@ -113,16 +121,15 @@ class DashboardInicioController extends Controller
         $base = collect(array_values($proyAnio2))
             ->reject(fn($p) => $esOverhead($p['codigo']));
 
-        // Grupo 1 — costo RECONOCIDO (cuenta 6) sin ingreso (excluye garantías/internos). NO se usa el
-        // inventario "por aplicar" (cuenta 14): esas obras muestran $0 en Margen por proyecto, así que
-        // marcarlas como "pendiente de facturar" confundía (aparecían aquí y al abrirlas no había nada).
+        // Grupo 1 — sin ingreso, con costo reconocido (cuenta 6) o inventario por distribuir (1420).
+        // El monto "pendiente de facturar" = costo reconocido + saldo 1420 (mismo 1420 que Margen).
         $sinIngresoCol = $base
             ->reject(fn($p) => $esGarantia($p['codigo']))
-            ->filter(fn($p) => $p['ingreso'] == 0 && $p['costo'] > 0)
+            ->filter(fn($p) => $p['ingreso'] == 0 && ($p['costo'] + $p['por_aplicar']) > 0)
             ->map(fn($p) => [
                 'codigo'      => $p['codigo'],
                 'nombre'      => $p['nombre'],
-                'costo_total' => $p['costo'],
+                'costo_total' => $p['costo'] + $p['por_aplicar'],
             ])
             ->sortByDesc('costo_total')
             ->values();
