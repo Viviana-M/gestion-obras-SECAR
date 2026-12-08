@@ -92,8 +92,19 @@ class DashboardInicioController extends Controller
             };
         }
 
+        // Prefijos de overhead/administrativos (no son obras): se ocultan del panel de riesgo.
+        $prefijosOverhead = ['MTO', 'INS', 'ADM', 'LOG', 'VTD', 'COM'];
+        $esOverhead = function ($cod) use ($prefijosOverhead) {
+            $c = strtoupper((string) $cod);
+            foreach ($prefijosOverhead as $p) {
+                if (str_starts_with($c, $p)) return true;
+            }
+            return false;
+        };
+
         $base = collect(array_values($proyAnio2))
-            ->reject(fn($p) => in_array($p['codigo'], $cerradosTotales));
+            ->reject(fn($p) => in_array($p['codigo'], $cerradosTotales))
+            ->reject(fn($p) => $esOverhead($p['codigo']));
 
         // Grupo 1 — costo sin ingreso (excluye garantías/internos)
         $sinIngresoCol = $base

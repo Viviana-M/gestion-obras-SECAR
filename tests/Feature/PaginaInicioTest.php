@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\RegistroFinanciero;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\Test;
@@ -66,6 +67,34 @@ class PaginaInicioTest extends TestCase
 
         $this->actingAs($fin)->get('/dashboard')->assertStatus(200);
         $this->actingAs($fin)->get('/')->assertRedirect('/dashboard');
+    }
+
+    #[Test]
+    public function el_panel_de_riesgo_oculta_los_codigos_de_overhead(): void
+    {
+        $rf = function (string $cod, string $cm, float $er) {
+            RegistroFinanciero::create([
+                'codigo_proyecto' => $cod, 'nombre_proyecto' => 'Proy '.$cod, 'cuenta_contable' => '61300105',
+                'cuenta_mayor' => $cm, 'estado_er' => $er, 'valor_debito' => 0, 'valor_credito' => 0,
+                'mes' => 7, 'anio' => 2026,
+            ]);
+        };
+        // Obra real con costo y sin ingreso → sí aparece.
+        $rf('C-100', 'Costos aplicados', -500000);
+        // Overhead (MTO/INS/ADM) con costo y sin ingreso → NO debe aparecer.
+        $rf('MTO00099', 'Costos aplicados', -900000);
+        $rf('INS00099', 'Costos aplicados', -800000);
+        $rf('ADM00099', 'Costos aplicados', -700000);
+
+        $resp = $this->actingAs($this->usuario(['gestion_financiera' => 'ver']))
+            ->get('/dashboard?anio1=2025&anio2=2026');
+        $resp->assertOk();
+
+        $sin = collect($resp->viewData('sinIngreso'))->pluck('codigo')->all();
+        $this->assertContains('C-100', $sin);
+        $this->assertNotContains('MTO00099', $sin);
+        $this->assertNotContains('INS00099', $sin);
+        $this->assertNotContains('ADM00099', $sin);
     }
 
     #[Test]
