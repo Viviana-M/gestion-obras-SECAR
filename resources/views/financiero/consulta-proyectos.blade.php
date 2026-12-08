@@ -20,8 +20,8 @@
 @endphp
 
 <x-page-banner title="Margen por proyecto" icon="📊" :badge="$departamento ? ucfirst($departamento) : null">
-    Consulta de gerencia (<b>solo lectura</b>): margen real por obra y su esquema de costos <b>del mes elegido</b>
-    (un corte por período). Responsable tomado de la ficha; compara el margen ofertado vs el real.
+    Consulta de gerencia (<b>solo lectura</b>): margen real por obra y su esquema de costos <b>acumulado al corte</b>
+    de la fecha. Responsable tomado de la ficha; compara el margen ofertado vs el real.
     Muestra solo obras <b>Abiertas y Parciales</b> con saldo por distribuir a ese corte (las Cerradas van por otra consulta).
 </x-page-banner>
 
@@ -99,7 +99,7 @@
         <label class="filtro-field" style="flex:1 1 200px;flex-direction:row;align-items:center;gap:8px;cursor:pointer;font-size:12.5px;color:#374151">
             <input type="checkbox" name="ocultar_ceros" value="1" {{ $ocultarCeros ? 'checked' : '' }}
                    onchange="document.getElementById('form-filtros').submit()" style="width:16px;height:16px;cursor:pointer">
-            Ocultar proyectos en $0 (sin movimiento del mes)
+            Ocultar proyectos en $0 (sin ingreso ni costo)
         </label>
     </form>
 </x-filtros-panel>
@@ -121,7 +121,7 @@
 </div>
 
 @if(count($obras) === 0)
-<div class="card" style="text-align:center;color:#9CA3AF;padding:2rem">No hay proyectos para este filtro{{ $ocultarCeros ? ' (con movimiento en el mes)' : '' }}.</div>
+<div class="card" style="text-align:center;color:#9CA3AF;padding:2rem">No hay proyectos para este filtro{{ $ocultarCeros ? ' (con ingreso o costo)' : '' }}.</div>
 @else
 <div id="grid-proyectos" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px">
     @foreach($obras as $i => $o)

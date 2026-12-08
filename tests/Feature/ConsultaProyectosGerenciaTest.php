@@ -154,7 +154,7 @@ class ConsultaProyectosGerenciaTest extends TestCase
     }
 
     #[Test]
-    public function muestra_el_corte_del_mes_elegido_no_acumulado(): void
+    public function muestra_el_acumulado_al_corte_no_solo_el_mes(): void
     {
         $this->homolog('14200105', 'EQU-MAT-SUM');
         $this->saldo14('C-700');                      // saldo pendiente → aparece
@@ -166,8 +166,8 @@ class ConsultaProyectosGerenciaTest extends TestCase
             ->get(route('financiero.proyectos', ['mes' => 7, 'anio' => 2026]))
             ->viewData('obras'))->keyBy('codigo');
 
-        // Solo el movimiento de JULIO (300k), NO el acumulado junio+julio (400k).
-        $this->assertEqualsWithDelta(300000, $o['C-700']['ingreso'], 0.5);
+        // Acumulado hasta julio: ingreso junio+julio (400k), no solo el mes.
+        $this->assertEqualsWithDelta(400000, $o['C-700']['ingreso'], 0.5);
         $this->assertEqualsWithDelta(50000, $o['C-700']['total_costo'], 0.5);
     }
 

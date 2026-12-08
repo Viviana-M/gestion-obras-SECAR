@@ -221,9 +221,9 @@ class ConsultaProyectosController extends Controller
         // (cuenta 1420 neto ≥ $1) al corte = "abiertos a ese mes" — no todo el portafolio.
         $codigos = $this->svc->codigosConSaldoPorDistribuir($anio, $mes);
 
-        // Esquema P&L (ingreso/costos) POR MES: un corte del período elegido (no acumulado), para que
-        // la fecha muestre lo movido en ese mes.
-        $esquema = $this->svc->esquemaPorObra($anio, $mes, false);
+        // Esquema P&L (ingreso/costos) ACUMULADO al corte: el margen real de cada obra a la fecha
+        // elegida (el corte por mes solo distorsiona, porque los costos llegan desfasados del ingreso).
+        $esquema = $this->svc->esquemaPorObra($anio, $mes);
         $vacio   = ['ingreso' => 0.0, 'cat' => array_fill_keys(self::CATS, 0.0), 'total_costo' => 0.0, 'mc' => 0.0, 'mc_pct' => null];
 
         $fichas  = FichaProyecto::whereIn('codigo_proyecto', $codigos)
