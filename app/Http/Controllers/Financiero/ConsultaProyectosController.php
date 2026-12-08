@@ -25,8 +25,12 @@ class ConsultaProyectosController extends Controller
 
     private const CATS = ['MOI', 'EQU-MAT-SUM', 'MOE', 'MOFIJAOPER', 'OTROS COSTO'];
 
-    /** Códigos de overhead/administrativos que NO son obras: se excluyen del margen por proyecto. */
-    private const CODIGOS_EXCLUIDOS = ['COM0099', 'ADM0099', 'VTD00001', 'VDT00002'];
+    /**
+     * Prefijos de códigos de overhead/administrativos que NO son obras (administración, comercial,
+     * ventas, logística): se excluyen del margen por proyecto. Se compara por INICIAL del código
+     * (empieza con), así no depende del número de ceros (ADM0099, ADM00099, etc. caen todos).
+     */
+    private const PREFIJOS_EXCLUIDOS = ['AD', 'COM', 'VDT', 'LOG'];
 
     public function __construct()
     {
@@ -224,8 +228,9 @@ class ConsultaProyectosController extends Controller
         foreach ($codigos as $cod) {
             $pnl = $esquema[$cod] ?? $vacio;
 
-            // Excluir códigos de overhead/administrativos (no son obras): COM/ADM/VTD/VDT 0099.
-            if (in_array(strtoupper(trim((string) $cod)), self::CODIGOS_EXCLUIDOS, true)) continue;
+            // Excluir overhead/administrativos (no son obras): códigos que empiezan con AD/COM/VDT/LOG.
+            $codU = strtoupper(trim((string) $cod));
+            if (collect(self::PREFIJOS_EXCLUIDOS)->contains(fn ($px) => str_starts_with($codU, $px))) continue;
 
             // Excluir las Cerradas: solo se muestran Abiertas y Parciales.
             if (isset($cerradas[$cod]) || ($estadoManual[$cod] ?? null) === 'cerrada') continue;

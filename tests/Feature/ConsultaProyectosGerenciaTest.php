@@ -116,7 +116,7 @@ class ConsultaProyectosGerenciaTest extends TestCase
     }
 
     #[Test]
-    public function ordena_peor_margen_primero(): void
+    public function ordena_por_codigo_ascendente(): void
     {
         $this->seedEsc();
 
@@ -124,8 +124,32 @@ class ConsultaProyectosGerenciaTest extends TestCase
             ->get(route('financiero.proyectos', ['mes' => 7, 'anio' => 2026]))
             ->viewData('obras'))->pluck('codigo')->all();
 
-        // O0001 (20%) antes que C-700 (50%).
-        $this->assertSame(['O0001', 'C-700'], $obras);
+        // Orden por Código de Proyecto ascendente: C-700 antes que O0001.
+        $this->assertSame(['C-700', 'O0001'], $obras);
+    }
+
+    #[Test]
+    public function excluye_overhead_por_prefijo_ad_com_vdt_log(): void
+    {
+        $this->seedEsc(); // obras reales: C-700 y O0001
+
+        // Códigos de overhead/administrativos (con saldo por distribuir, así entrarían al universo):
+        // deben quedar EXCLUIDOS por su inicial (AD/COM/VDT/LOG), sin importar el número de ceros.
+        $this->saldo14('ADM00099');   // administración
+        $this->saldo14('COM00099');   // comercial
+        $this->saldo14('VDT00002');   // ventas
+        $this->saldo14('LOG0001');    // logística
+        $this->saldo14('AD0099');     // mismo prefijo AD, otra cantidad de ceros
+
+        $cods = collect($this->actingAs($this->gerente())
+            ->get(route('financiero.proyectos', ['mes' => 7, 'anio' => 2026]))
+            ->viewData('obras'))->pluck('codigo')->all();
+
+        // Solo quedan las obras reales, ordenadas por código.
+        $this->assertSame(['C-700', 'O0001'], $cods);
+        foreach (['ADM00099', 'COM00099', 'VDT00002', 'LOG0001', 'AD0099'] as $ov) {
+            $this->assertNotContains($ov, $cods);
+        }
     }
 
     #[Test]
