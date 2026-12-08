@@ -141,6 +141,18 @@ class DashboardInicioController extends Controller
 
         $margenNegCount = $margenNegCol->count();
         $margenNegativo = $margenNegCol->take(8)->values();
+
+        // Cliente (Nombre Tercero de las líneas de ingreso del cierre) para las obras que se muestran,
+        // así la mini-tarjeta de riesgo también lo lleva. Las "sin ingreso" no tienen ingreso → sin cliente.
+        $codsRiesgo = $sinIngreso->pluck('codigo')->merge($margenNegativo->pluck('codigo'))->unique()->filter()->all();
+        $clientesRiesgo = empty($codsRiesgo) ? collect() : RegistroFinanciero::where('cuenta_mayor', 'Ingreso')
+            ->whereIn('codigo_proyecto', $codsRiesgo)
+            ->whereNotNull('razon_social')->where('razon_social', '!=', '')
+            ->selectRaw('codigo_proyecto, MAX(razon_social) as cli')
+            ->groupBy('codigo_proyecto')->pluck('cli', 'codigo_proyecto');
+        $addCli = fn ($p) => $p + ['cliente' => $clientesRiesgo[$p['codigo']] ?? null];
+        $sinIngreso     = $sinIngreso->map($addCli)->values();
+        $margenNegativo = $margenNegativo->map($addCli)->values();
         // ───────────────────────────────────────────────────────────────
 
         $aniosDisponibles = RegistroFinanciero::selectRaw('DISTINCT anio')
