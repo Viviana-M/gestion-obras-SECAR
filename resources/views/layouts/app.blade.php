@@ -170,7 +170,9 @@
                 <div class="submenu-group-label">Consulta</div>
                 <a href="{{ route('financiero.proyectos') }}" class="{{ request()->is('financiero/proyectos') ? 'active' : '' }}">Margen por proyecto</a>
                 <a href="{{ route('financiero.proyectos.cerrados') }}" class="{{ request()->is('financiero/proyectos-cerrados') ? 'active' : '' }}">Proyectos cerrados</a>
+                {{-- Estados financieros: oculto por ahora (la ruta sigue existiendo).
                 <a href="/financiero/estados-financieros" class="{{ request()->is('financiero/estados-financieros') ? 'active' : '' }}">Estados financieros</a>
+                --}}
             </div>
         </div>
         @endif
