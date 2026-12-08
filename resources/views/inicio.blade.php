@@ -139,7 +139,7 @@
         // Cada proyecto enlaza a la ruta donde SÍ aparece: cerrada → Proyectos cerrados, abierta → Margen.
         $rutaProy = fn($p) => route($p['cerrada'] ? 'financiero.proyectos.cerrados' : 'financiero.proyectos', ['q' => $p['codigo']]);
         $maxCosto = max(1, (float) ($sinIngreso->max('costo_total') ?? 0));
-        $maxNeg   = max(1, (float) ($margenNegativo->map(fn($p) => abs($p['margen'] ?? 0))->max() ?? 0));
+        $maxNeg   = max(1, (float) ($margenNegativo->map(fn($p) => abs($p['utilidad'] ?? 0))->max() ?? 0));
     @endphp
     <style>
         .riesgo-card{transition:transform .08s ease, box-shadow .08s ease}
@@ -203,7 +203,7 @@
             </div>
             <div style="max-height:320px;overflow:auto;padding:10px 12px;display:flex;flex-direction:column;gap:8px">
                 @forelse($margenNegativo as $p)
-                @php $sev = min(100, round((abs($p['margen'] ?? 0) / $maxNeg) * 100)); @endphp
+                @php $sev = min(100, round((abs($p['utilidad'] ?? 0) / $maxNeg) * 100)); @endphp
                 <a href="{{ $rutaProy($p) }}" class="riesgo-card" title="{{ $p['cerrada'] ? 'Abrir en Proyectos cerrados' : 'Abrir en Margen por proyecto' }}"
                    style="display:block;text-decoration:none;background:#fff;border:1px solid #FECACA;border-radius:10px;padding:9px 11px">
                     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
@@ -214,8 +214,8 @@
                             @if(!empty($p['cliente']))<div style="font-size:10.5px;color:#9CA3AF;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ \Illuminate\Support\Str::limit($p['cliente'], 30) }}</div>@endif
                         </div>
                         <div style="text-align:right;white-space:nowrap;flex:0 0 auto">
-                            <div style="font-size:16px;font-weight:800;color:#DC2626;line-height:1.1">{{ $p['margen'] }}%</div>
-                            <div style="font-size:10.5px;color:#9CA3AF">${{ number_format($p['utilidad'], 0, ',', '.') }}</div>
+                            <div style="font-size:15px;font-weight:800;color:#DC2626;line-height:1.1">${{ number_format($p['utilidad'], 0, ',', '.') }}</div>
+                            <div style="font-size:11px;color:#9CA3AF;font-weight:600">{{ $p['margen'] }}%</div>
                         </div>
                     </div>
                     <div style="margin-top:7px;height:5px;background:#FEE2E2;border-radius:3px;overflow:hidden"><div style="height:100%;width:{{ $sev }}%;background:#EF4444"></div></div>
@@ -226,7 +226,7 @@
             </div>
             @if($margenNegCount > 8)
             <div style="padding:6px 14px;font-size:10px;color:#9CA3AF;text-align:center;background:#FEF2F2">
-                Mostrando las 8 peores · ver todas en Margen por proyecto
+                Mostrando las 8 de mayor pérdida en $ · ver todas en Margen por proyecto
             </div>
             @endif
         </div>

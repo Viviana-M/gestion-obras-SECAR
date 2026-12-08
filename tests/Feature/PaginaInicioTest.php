@@ -126,6 +126,28 @@ class PaginaInicioTest extends TestCase
     }
 
     #[Test]
+    public function el_margen_negativo_se_ordena_por_perdida_en_dinero(): void
+    {
+        $rf = function (string $cod, string $cm, float $er) {
+            RegistroFinanciero::create([
+                'codigo_proyecto' => $cod, 'nombre_proyecto' => 'Proy '.$cod, 'cuenta_contable' => '61300105',
+                'cuenta_mayor' => $cm, 'estado_er' => $er, 'valor_debito' => 0, 'valor_credito' => 0,
+                'mes' => 7, 'anio' => 2026,
+            ]);
+        };
+        // C-A: % muy negativo pero poca plata (−$2M, −200%).
+        $rf('C-A', 'Ingreso', 1_000_000); $rf('C-A', 'Costos aplicados', -3_000_000);
+        // C-B: % menos negativo pero MUCHA plata (−$100M, −50%).
+        $rf('C-B', 'Ingreso', 200_000_000); $rf('C-B', 'Costos aplicados', -300_000_000);
+
+        $neg = collect($this->actingAs($this->usuario(['gestion_financiera' => 'ver']))
+            ->get('/dashboard?anio1=2025&anio2=2026')->viewData('margenNegativo'))->pluck('codigo')->all();
+
+        // Ordenado por pérdida EN DINERO: la de −$100M antes que la de −$2M.
+        $this->assertSame(['C-B', 'C-A'], $neg);
+    }
+
+    #[Test]
     public function el_margen_del_panel_es_acumulado_no_solo_del_anio(): void
     {
         $rf = function (string $cod, string $cm, float $er, int $anio, int $mes) {

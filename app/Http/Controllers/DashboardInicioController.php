@@ -146,7 +146,7 @@ class DashboardInicioController extends Controller
                 ];
             })
             ->filter(fn($p) => $p['utilidad'] < 0)
-            ->sortBy('margen') // el más negativo primero
+            ->sortBy('utilidad') // la mayor pérdida EN DINERO primero (utilidad más negativa)
             ->values();
 
         $margenNegCount = $margenNegCol->count();
