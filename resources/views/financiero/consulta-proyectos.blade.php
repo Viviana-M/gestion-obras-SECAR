@@ -133,17 +133,18 @@
     <div class="proj-card" data-text="{{ $buscable }}" data-ing="{{ $o['ingreso'] }}" data-costo="{{ $o['total_costo'] }}" data-mc="{{ $o['mc'] }}"
          style="background:#fff;border:1px solid #E5E9F0;border-left:5px solid {{ $s[1] }};border-radius:12px;padding:13px 15px;display:flex;flex-direction:column;gap:9px">
 
-        {{-- Encabezado: selección + código + tipo --}}
-        <div style="display:flex;align-items:flex-start;gap:9px">
+        {{-- Encabezado con banda de color: selección + código (badge) + tipo + nombre OT destacado --}}
+        <div style="display:flex;align-items:flex-start;gap:10px;margin:-13px -15px 0;padding:11px 15px;
+                    background:linear-gradient(100deg,#EAF1FB,#F6F9FD);border-bottom:1px solid #E3E9F2;border-radius:12px 12px 0 0">
             <input type="checkbox" class="sel-proj" value="{{ $o['codigo'] }}" title="Seleccionar"
-                   style="width:17px;height:17px;margin-top:2px;cursor:pointer;flex:0 0 auto">
+                   style="width:17px;height:17px;margin-top:3px;cursor:pointer;flex:0 0 auto;accent-color:#1B3F6E">
             <div style="flex:1;min-width:0">
                 <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-                    <span style="font-family:ui-monospace,monospace;font-weight:800;color:#1B3F6E;font-size:14px">{{ $o['codigo'] }}</span>
-                    <span style="font-size:10.5px;color:#6B7280;background:#F1F3F7;border-radius:6px;padding:1px 7px">{{ ucfirst($o['tipo']) }}</span>
+                    <span style="font-family:ui-monospace,monospace;font-weight:800;color:#fff;background:#1B3F6E;padding:2px 9px;border-radius:7px;font-size:12.5px;letter-spacing:.02em">{{ $o['codigo'] }}</span>
+                    <span style="font-size:10px;color:#4B5563;background:#fff;border:1px solid #DDE3EC;border-radius:6px;padding:1px 7px;text-transform:uppercase;letter-spacing:.03em">{{ ucfirst($o['tipo']) }}</span>
                 </div>
-                <div style="font-size:12px;color:#374151;margin-top:2px">{{ \Illuminate\Support\Str::limit($o['nombre'] ?: '—', 52) }}</div>
-                @if($o['cliente'])<div style="font-size:11px;color:#9CA3AF">{{ \Illuminate\Support\Str::limit($o['cliente'], 40) }}</div>@endif
+                <div style="font-size:13px;font-weight:700;color:#1B3F6E;margin-top:6px;line-height:1.25">{{ \Illuminate\Support\Str::limit($o['nombre'] ?: '—', 52) }}</div>
+                @if($o['cliente'])<div style="font-size:11px;color:#6B7280;margin-top:1px">{{ \Illuminate\Support\Str::limit($o['cliente'], 40) }}</div>@endif
             </div>
         </div>
 
