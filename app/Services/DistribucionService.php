@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\BolsaMonto;
 use App\Models\Homologacion;
+use App\Models\ManoObraAsignacion;
 use App\Models\RegistroFinanciero;
 use App\Models\UnBolsa;
 
@@ -947,6 +948,37 @@ class DistribucionService
         unset($o);
 
         return $out;
+    }
+
+    /**
+     * MANO DE OBRA FIJA (SUPERVISORES) distribuida por Operaciones, acumulada al corte (mes/año): suma de
+     * ManoObraAsignacion de las bolsas de MO (otros costos de mano de obra) por obra de destino. Es el
+     * valor que Operaciones envió para registrar en el plano (el que el plano postea en la cuenta 61).
+     *
+     * @param array<int,string>|null $codigos Obras a incluir; null = todas.
+     * @return array<string,float> obra_destino => monto distribuido
+     */
+    public function moSupervisoresPorObra(int $anio, int $mes, ?array $codigos = null): array
+    {
+        $moUns = UnBolsa::where('activo', true)->pluck('codigo')->all();
+        if (empty($moUns)) {
+            return [];
+        }
+
+        $q = ManoObraAsignacion::whereIn('bolsa_un', $moUns)
+            ->where(function ($x) use ($anio, $mes) {
+                $x->where('anio', '<', $anio)
+                  ->orWhere(fn ($s) => $s->where('anio', $anio)->where('mes', '<=', $mes));
+            });
+        if ($codigos !== null) {
+            $q->whereIn('obra_destino', $codigos);
+        }
+
+        return $q->selectRaw('obra_destino, SUM(monto) as t')
+            ->groupBy('obra_destino')
+            ->pluck('t', 'obra_destino')
+            ->map(fn ($v) => (float) $v)
+            ->all();
     }
 
     /**

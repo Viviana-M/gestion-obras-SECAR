@@ -240,6 +240,9 @@ class ConsultaProyectosController extends Controller
             ->whereNotNull('razon_social')->where('razon_social', '!=', '')
             ->selectRaw('codigo_proyecto, MAX(razon_social) as cli')
             ->groupBy('codigo_proyecto')->pluck('cli', 'codigo_proyecto');
+        // M.O. fija (supervisores) distribuida por Operaciones (ManoObraAsignacion), acumulada al corte:
+        // el valor que se envió para registrar en el plano. Reemplaza a la MO de la 61 cuando exista.
+        $moSup = $this->svc->moSupervisoresPorObra($anio, $mes, $codigos);
 
         // Lista de responsables disponibles (para el filtro), de las obras en el corte.
         $responsables = $fichas->pluck('responsable_obra')->map(fn ($r) => trim((string) $r))
@@ -255,6 +258,16 @@ class ConsultaProyectosController extends Controller
 
         foreach ($codigos as $cod) {
             $pnl = $esquema[$cod] ?? $vacio;
+
+            // M.O. fija (supervisores): si Operaciones distribuyó MO para esta obra, ESE valor reemplaza
+            // lo de la cuenta 61 (es justo lo que el plano postea; así no se duplica al aplicarlo). Si no
+            // hay MO distribuida, se deja lo que ya trae BIABLE (la 61). Recalcula total y margen.
+            if (($moSup[$cod] ?? 0) > 0.5) {
+                $pnl['cat']['MOFIJAOPER'] = (float) $moSup[$cod];
+                $pnl['total_costo'] = array_sum($pnl['cat']);
+                $pnl['mc']     = $pnl['ingreso'] - $pnl['total_costo'];
+                $pnl['mc_pct'] = abs($pnl['ingreso']) > 0.5 ? round($pnl['mc'] / $pnl['ingreso'] * 100, 1) : null;
+            }
 
             // Excluir overhead/administrativos (no son obras): códigos que empiezan con AD/COM/VDT/LOG.
             $codU = strtoupper(trim((string) $cod));

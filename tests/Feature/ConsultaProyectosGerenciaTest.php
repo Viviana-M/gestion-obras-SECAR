@@ -4,9 +4,11 @@ namespace Tests\Feature;
 
 use App\Models\FichaProyecto;
 use App\Models\Homologacion;
+use App\Models\ManoObraAsignacion;
 use App\Models\ObraEstado;
 use App\Models\ProyectoCerrado;
 use App\Models\RegistroFinanciero;
+use App\Models\UnBolsa;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -239,6 +241,49 @@ class ConsultaProyectosGerenciaTest extends TestCase
 
         $this->assertSame('NOMBRE DEL CIERRE', $o['C-700']['nombre']);    // Nombre OT del cierre, no la ficha
         $this->assertSame('CLIENTE DEL CIERRE', $o['C-700']['cliente']);  // cliente = tercero de la línea de ingreso
+    }
+
+    #[Test]
+    public function la_mo_fija_supervisores_trae_lo_distribuido_por_operaciones(): void
+    {
+        $this->homolog('14200530', 'MOFIJAOPER');   // 14200530 → M.O. fija (supervisores)
+
+        $this->ingreso('C-700', 1000000, 7, 2026);
+        $this->saldo14('C-700');
+        // Costo en la 61 clasificado como MOFIJAOPER (biable): 40k.
+        $this->costo('C-700', '14200530', 40000, 7, 2026);
+        // Pero Operaciones distribuyó 100k de MO (supervisores) a esta obra.
+        UnBolsa::create(['codigo' => 'MO-UN1', 'departamento' => 'mantenimiento', 'nombre' => 'UN MO', 'activo' => true]);
+        ManoObraAsignacion::create(['bolsa_un' => 'MO-UN1', 'cuenta_14' => '14200530', 'obra_destino' => 'C-700',
+            'monto' => 100000, 'mes' => 7, 'anio' => 2026, 'persona' => '1', 'tercero' => '1',
+            'tercero_nombre' => 'Supervisor', 'origen' => 'manual']);
+
+        $o = collect($this->actingAs($this->gerente())
+            ->get(route('financiero.proyectos', ['mes' => 7, 'anio' => 2026]))
+            ->viewData('obras'))->keyBy('codigo');
+
+        // M.O. fija = lo DISTRIBUIDO por Operaciones (100k), no lo de la 61 (40k).
+        $this->assertEqualsWithDelta(100000, $o['C-700']['cat']['MOFIJAOPER'], 0.5);
+        // Total costo y margen se recalculan con ese valor.
+        $this->assertEqualsWithDelta(100000, $o['C-700']['total_costo'], 0.5);
+        $this->assertEqualsWithDelta(900000, $o['C-700']['mc'], 0.5);
+    }
+
+    #[Test]
+    public function la_mo_fija_cae_a_biable_si_operaciones_no_distribuyo(): void
+    {
+        $this->homolog('14200530', 'MOFIJAOPER');
+
+        $this->ingreso('C-700', 1000000, 7, 2026);
+        $this->saldo14('C-700');
+        $this->costo('C-700', '14200530', 40000, 7, 2026);   // solo lo de la 61, sin MO distribuida
+
+        $o = collect($this->actingAs($this->gerente())
+            ->get(route('financiero.proyectos', ['mes' => 7, 'anio' => 2026]))
+            ->viewData('obras'))->keyBy('codigo');
+
+        // Sin MO distribuida: se conserva lo de BIABLE (40k).
+        $this->assertEqualsWithDelta(40000, $o['C-700']['cat']['MOFIJAOPER'], 0.5);
     }
 
     #[Test]
