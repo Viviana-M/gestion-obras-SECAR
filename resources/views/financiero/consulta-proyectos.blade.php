@@ -3,6 +3,13 @@
 @section('title', 'Margen por proyecto')
 
 @section('content')
+<style>
+    @keyframes handBounce { 0%,100%{transform:translateY(0)} 50%{transform:translateY(-7px)} }
+    @keyframes esqPulse { 0%,100%{box-shadow:0 0 0 0 rgba(99,102,241,.0)} 50%{box-shadow:0 0 0 4px rgba(99,102,241,.22)} }
+    .hint-hand{display:inline-block;animation:handBounce 1s ease-in-out infinite;font-size:20px;margin-left:6px}
+    .btn-esquema.hint-on{animation:esqPulse 1.4s ease-in-out infinite;border-color:#6366F1}
+    .guia-fade{animation:guiaFade .2s ease-out} @keyframes guiaFade{from{opacity:0}to{opacity:1}}
+</style>
 @php
     $meses = ['','Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
     $fmt = fn($n) => '$'.number_format((float) $n, 0, ',', '.');
@@ -15,6 +22,9 @@
         \App\Services\DistribucionService::nivelMargenCalor($v, $dep)
     ];
     $colSigno = fn($v) => $v === null ? '#6B7280' : ($v < 0 ? '#DC2626' : '#15803D');
+    // Estado de la obra en el sistema (badge).
+    $estLabel = ['abierta' => 'Abierta', 'parcial' => 'Parcial', 'cerrada' => 'Cerrado'];
+    $estCol   = ['abierta' => ['#DCFCE7', '#15803D'], 'parcial' => ['#FEF3C7', '#B45309'], 'cerrada' => ['#F3F4F6', '#6B7280']];
     // URL base del Excel (con filtros actuales, SIN códigos: el JS agrega los seleccionados).
     $excelBase = route('financiero.proyectos.excel', ['mes'=>$mes,'anio'=>$anio,'departamento'=>$departamento,'tipo'=>$tipo,'responsable'=>$responsable,'q'=>$q,'ocultar_ceros'=>$ocultarCeros ? 1 : null]);
 @endphp
@@ -114,10 +124,16 @@
         · Margen <b style="color:{{ $colSigno($totales['mc']) }}">{{ $fmt($totales['mc']) }} ({{ $pct($totales['mc_pct']) }})</b>
         @endif
     </div>
-    @if(count($obras) > 0)
-    <a href="{{ $excelBase }}"
-       style="padding:9px 16px;background:#15803D;color:white;border-radius:8px;font-size:13px;font-weight:600;text-decoration:none;white-space:nowrap">⬇ Descargar Excel (todo)</a>
-    @endif
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <button type="button" onclick="abrirGuia()" title="Guía rápida"
+                style="padding:9px 12px;background:#fff;border:1px solid #C7D2FE;color:#4338CA;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap">❔ Guía</button>
+        @if(count($obras) > 0)
+        <button type="button" id="btn-todos-esq" onclick="toggleTodos()"
+                style="padding:9px 14px;background:#fff;border:1px solid #D1D5DB;color:#374151;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap">⬍ Expandir todos</button>
+        <a href="{{ $excelBase }}"
+           style="padding:9px 16px;background:#15803D;color:white;border-radius:8px;font-size:13px;font-weight:600;text-decoration:none;white-space:nowrap">⬇ Descargar Excel (todo)</a>
+        @endif
+    </div>
 </div>
 
 @if(count($obras) === 0)
@@ -142,6 +158,8 @@
                 <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
                     <span style="font-family:ui-monospace,monospace;font-weight:800;color:#fff;background:#1B3F6E;padding:2px 9px;border-radius:7px;font-size:12.5px;letter-spacing:.02em">{{ $o['codigo'] }}</span>
                     <span style="font-size:10px;color:#4B5563;background:#fff;border:1px solid #DDE3EC;border-radius:6px;padding:1px 7px;text-transform:uppercase;letter-spacing:.03em">{{ ucfirst($o['tipo']) }}</span>
+                    @php $eb = $estCol[$o['estado_obra']] ?? $estCol['abierta']; @endphp
+                    <span style="font-size:10px;font-weight:700;background:{{ $eb[0] }};color:{{ $eb[1] }};border-radius:6px;padding:1px 8px">{{ $estLabel[$o['estado_obra']] ?? 'Abierta' }}</span>
                 </div>
                 <div style="font-size:13px;font-weight:700;color:#1B3F6E;margin-top:6px;line-height:1.25">{{ \Illuminate\Support\Str::limit($o['nombre'] ?: '—', 52) }}</div>
                 @if($o['cliente'])<div style="font-size:11px;color:#6B7280;margin-top:1px">{{ \Illuminate\Support\Str::limit($o['cliente'], 40) }}</div>@endif
@@ -172,13 +190,14 @@
             </div>
         </div>
 
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-            <span style="font-size:11px;color:#9CA3AF">Ofertado: <b style="color:#6B7280">{{ $pct($o['ofertado']) }}</b></span>
-            <button type="button" onclick="toggleEsq({{ $i }})"
-                    style="background:none;border:none;color:#6366F1;font-size:11.5px;font-weight:600;cursor:pointer;padding:0">
-                <span id="caret-esq-{{ $i }}">▸</span> Ver esquema
-            </button>
-        </div>
+        <div style="font-size:11px;color:#9CA3AF">Ofertado: <b style="color:#6B7280">{{ $pct($o['ofertado']) }}</b></div>
+        <button type="button" class="btn-esquema" data-esq="{{ $i }}" onclick="toggleEsq({{ $i }})"
+                style="width:100%;display:flex;align-items:center;justify-content:center;gap:7px;background:#EEF2FF;border:1px solid #C7D2FE;color:#4338CA;font-size:12px;font-weight:700;border-radius:9px;padding:9px 10px;cursor:pointer">
+            <span style="font-size:14px">📊</span>
+            <span id="lbl-esq-{{ $i }}">Ver esquema de costos</span>
+            <span id="caret-esq-{{ $i }}">▾</span>
+            @if($i === 0)<span class="hint-hand" id="hint-hand">👆</span>@endif
+        </button>
 
         {{-- Esquema de costos (expandible) --}}
         <div id="esq-{{ $i }}" style="display:none;border-top:1px dashed #E5E9F0;padding-top:8px">
@@ -227,14 +246,66 @@
 </div>
 @endif
 
+{{-- Guía rápida (tipo banco): se muestra la primera vez y con el botón «Guía». --}}
+<div id="guia-overlay" style="display:none;position:fixed;inset:0;background:rgba(17,24,39,.55);z-index:60;align-items:center;justify-content:center;padding:18px">
+    <div class="guia-fade" style="background:#fff;border-radius:16px;max-width:460px;width:100%;padding:24px;box-shadow:0 20px 60px rgba(0,0,0,.3)">
+        <div style="font-size:34px;line-height:1;margin-bottom:8px">👋</div>
+        <h2 style="font-size:18px;font-weight:800;color:#1B3F6E;margin:0 0 4px">Renovamos «Margen por proyecto»</h2>
+        <p style="font-size:13px;color:#6B7280;margin:0 0 14px">Acá vas a poder consultar, rápido y claro:</p>
+        <ul style="list-style:none;padding:0;margin:0 0 16px;display:flex;flex-direction:column;gap:10px">
+            <li style="display:flex;gap:10px;font-size:13px;color:#374151"><span style="font-size:16px">📊</span><span>El <b>esquema de costos</b> de cada obra: tocá <b>«Ver esquema de costos»</b> en la tarjeta (o <b>«Expandir todos»</b> arriba).</span></li>
+            <li style="display:flex;gap:10px;font-size:13px;color:#374151"><span style="font-size:16px">🟢</span><span>El <b>margen</b> con semáforo y el <b>estado</b> de la obra (Abierta / Parcial).</span></li>
+            <li style="display:flex;gap:10px;font-size:13px;color:#374151"><span style="font-size:16px">✅</span><span>Marcá <b>varios proyectos</b> para ver un subtotal y descargar a Excel solo esos.</span></li>
+            <li style="display:flex;gap:10px;font-size:13px;color:#374151"><span style="font-size:16px">🧹</span><span>Usá <b>«Ocultar proyectos en $0»</b> para ver solo los que tienen movimiento.</span></li>
+        </ul>
+        <div style="display:flex;justify-content:flex-end;gap:8px">
+            <button type="button" onclick="cerrarGuia()" style="padding:10px 20px;background:#1B3F6E;color:#fff;border:none;border-radius:9px;font-size:14px;font-weight:700;cursor:pointer">Entendido 👍</button>
+        </div>
+        <div style="font-size:11px;color:#9CA3AF;text-align:center;margin-top:10px">Podés volver a abrir esta guía con el botón <b>❔ Guía</b>.</div>
+    </div>
+</div>
+
 <script>
-function toggleEsq(i) {
+function setEsq(i, abrir) {
     var det = document.getElementById('esq-' + i);
     var car = document.getElementById('caret-esq-' + i);
+    var lbl = document.getElementById('lbl-esq-' + i);
     if (!det) return;
-    var open = det.style.display !== 'none';
-    det.style.display = open ? 'none' : 'block';
-    if (car) car.textContent = open ? '▸' : '▾';
+    det.style.display = abrir ? 'block' : 'none';
+    if (car) car.textContent = abrir ? '▴' : '▾';
+    if (lbl) lbl.textContent = abrir ? 'Ocultar esquema' : 'Ver esquema de costos';
+}
+function toggleEsq(i) {
+    var det = document.getElementById('esq-' + i);
+    if (!det) return;
+    setEsq(i, det.style.display === 'none');
+    apagarPista();   // al primer clic, apaga la manito/pulso de ayuda
+}
+
+// Expandir / contraer TODOS los esquemas.
+var todosAbiertos = false;
+function toggleTodos() {
+    todosAbiertos = !todosAbiertos;
+    document.querySelectorAll('.btn-esquema').forEach(function (b) {
+        setEsq(b.getAttribute('data-esq'), todosAbiertos);
+    });
+    var btn = document.getElementById('btn-todos-esq');
+    if (btn) btn.innerHTML = todosAbiertos ? '⬍ Contraer todos' : '⬍ Expandir todos';
+    apagarPista();
+}
+
+// Pista de ayuda (manito + pulso en el primer botón) hasta el primer clic.
+function apagarPista() {
+    var h = document.getElementById('hint-hand'); if (h) h.style.display = 'none';
+    document.querySelectorAll('.btn-esquema.hint-on').forEach(function (b) { b.classList.remove('hint-on'); });
+    try { localStorage.setItem('margen_pista_esq', '1'); } catch (e) {}
+}
+
+// Guía rápida (modal).
+function abrirGuia() { var g = document.getElementById('guia-overlay'); if (g) g.style.display = 'flex'; }
+function cerrarGuia() {
+    var g = document.getElementById('guia-overlay'); if (g) g.style.display = 'none';
+    try { localStorage.setItem('margen_guia_v1', '1'); } catch (e) {}
 }
 
 var EXCEL_BASE = @json($excelBase);
@@ -292,6 +363,19 @@ document.querySelectorAll('.sel-proj').forEach(function (ch) {
             card.style.display = show ? '' : 'none';
         });
     });
+})();
+
+// Primera visita: muestra la guía y resalta el primer botón «Ver esquema» con la manito.
+(function () {
+    var vistoGuia, vistoPista;
+    try { vistoGuia = localStorage.getItem('margen_guia_v1'); vistoPista = localStorage.getItem('margen_pista_esq'); } catch (e) {}
+    if (!vistoGuia) abrirGuia();
+    if (!vistoPista) {
+        var primer = document.querySelector('.btn-esquema');
+        if (primer) primer.classList.add('hint-on');
+    } else {
+        var h = document.getElementById('hint-hand'); if (h) h.style.display = 'none';
+    }
 })();
 </script>
 @endsection

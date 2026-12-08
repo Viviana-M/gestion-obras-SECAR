@@ -287,6 +287,26 @@ class ConsultaProyectosGerenciaTest extends TestCase
     }
 
     #[Test]
+    public function trae_el_estado_de_la_obra_abierta_o_parcial(): void
+    {
+        $this->homolog('14200105', 'EQU-MAT-SUM');
+        // Abierta (sin estado manual).
+        $this->ingreso('C-700', 1000000, 7, 2026);
+        $this->saldo14('C-700');
+        // Parcial (estado manual cerrada_parcial): se muestra, con estado 'parcial'.
+        $this->ingreso('C-800', 500000, 7, 2026);
+        $this->saldo14('C-800');
+        ObraEstado::create(['codigo_proyecto' => 'C-800', 'estado' => 'cerrada_parcial']);
+
+        $o = collect($this->actingAs($this->gerente())
+            ->get(route('financiero.proyectos', ['mes' => 7, 'anio' => 2026]))
+            ->viewData('obras'))->keyBy('codigo');
+
+        $this->assertSame('abierta', $o['C-700']['estado_obra']);
+        $this->assertSame('parcial', $o['C-800']['estado_obra']);
+    }
+
+    #[Test]
     public function filtra_por_departamento_tipo_y_responsable(): void
     {
         $this->seedEsc();

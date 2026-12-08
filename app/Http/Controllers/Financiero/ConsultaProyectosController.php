@@ -276,6 +276,11 @@ class ConsultaProyectosController extends Controller
             // Excluir las Cerradas: solo se muestran Abiertas y Parciales.
             if (isset($cerradas[$cod]) || ($estadoManual[$cod] ?? null) === 'cerrada') continue;
 
+            // Estado de la obra en el sistema (para mostrarlo en la tarjeta): Abierta / Parcial / Cerrado.
+            $em = $estadoManual[$cod] ?? null;
+            $estadoObra = (isset($cerradas[$cod]) || in_array($em, ['cerrada', 'cerrada_total'], true)) ? 'cerrada'
+                        : (in_array($em, ['cerrada_parcial', 'parcial'], true) ? 'parcial' : 'abierta');
+
             // Opción de gerencia: ocultar proyectos sin movimiento en el mes (ingreso y costo en $0).
             if ($ocultarCeros && abs($pnl['ingreso']) < 0.5 && abs($pnl['total_costo']) < 0.5) continue;
 
@@ -301,6 +306,7 @@ class ConsultaProyectosController extends Controller
                 'responsable'  => $resp ?: null,
                 'resp_comercial' => trim((string) ($ficha->responsable_comercial ?? '')) ?: null,
                 'tipo'         => $tk,
+                'estado_obra'  => $estadoObra,
                 'departamento' => $dep,
                 'ingreso'      => $pnl['ingreso'],
                 'cat'          => $pnl['cat'],
