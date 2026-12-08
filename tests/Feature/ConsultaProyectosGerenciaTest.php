@@ -212,6 +212,36 @@ class ConsultaProyectosGerenciaTest extends TestCase
     }
 
     #[Test]
+    public function el_nombre_ot_y_el_cliente_se_toman_del_cierre_no_de_la_ficha(): void
+    {
+        $this->homolog('14200105', 'EQU-MAT-SUM');
+
+        // Ficha (maestro) con datos VIEJOS: NO deben mandar sobre el cierre.
+        FichaProyecto::create(['codigo_proyecto' => 'C-700', 'nombre_obra' => 'NOMBRE VIEJO FICHA',
+            'cliente' => 'CLIENTE VIEJO FICHA', 'responsable_obra' => 'Ana Ruiz']);
+
+        // Cierre (biable): todas las líneas de la OT traen el Nombre OT; la de INGRESO trae el tercero
+        // (cliente); la de COSTO trae un proveedor (que NO debe tomarse como cliente).
+        $rf = function (string $cuenta, string $cm, float $er, ?string $razon) {
+            RegistroFinanciero::create([
+                'codigo_proyecto' => 'C-700', 'nombre_proyecto' => 'NOMBRE DEL CIERRE', 'cuenta_contable' => $cuenta,
+                'cuenta_mayor' => $cm, 'estado_er' => $er, 'valor_debito' => 0, 'valor_credito' => 0,
+                'razon_social' => $razon, 'mes' => 7, 'anio' => 2026, 'origen' => 'biable',
+            ]);
+        };
+        $rf('14200105', 'Costos por aplicar', -100000, null);        // saldo por distribuir → aparece
+        $rf('41350100', 'Ingreso', 1000000, 'CLIENTE DEL CIERRE');   // ingreso: el tercero es el cliente
+        $rf('61300105', 'Costos aplicados', -300000, 'PROVEEDOR X'); // costo: proveedor, NO es cliente
+
+        $o = collect($this->actingAs($this->gerente())
+            ->get(route('financiero.proyectos', ['mes' => 7, 'anio' => 2026]))
+            ->viewData('obras'))->keyBy('codigo');
+
+        $this->assertSame('NOMBRE DEL CIERRE', $o['C-700']['nombre']);    // Nombre OT del cierre, no la ficha
+        $this->assertSame('CLIENTE DEL CIERRE', $o['C-700']['cliente']);  // cliente = tercero de la línea de ingreso
+    }
+
+    #[Test]
     public function filtra_por_departamento_tipo_y_responsable(): void
     {
         $this->seedEsc();

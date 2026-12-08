@@ -229,8 +229,17 @@ class ConsultaProyectosController extends Controller
         $fichas  = FichaProyecto::whereIn('codigo_proyecto', $codigos)
             ->get(['codigo_proyecto', 'nombre_obra', 'cliente', 'responsable_obra', 'responsable_comercial', 'margen_ofertado'])
             ->keyBy('codigo_proyecto');
+        // Nombre OT del CIERRE (biable): nombre_proyecto = "Nombre Unidad de Negocio". Todas las líneas
+        // de una OT traen el mismo, así que MAX toma ese valor.
         $nombres = RegistroFinanciero::whereIn('codigo_proyecto', $codigos)
             ->selectRaw('codigo_proyecto, MAX(nombre_proyecto) as n')->groupBy('codigo_proyecto')->pluck('n', 'codigo_proyecto');
+        // Cliente = "Nombre Tercero" de las líneas de INGRESO (cuenta 4) del cierre: el tercero al que se
+        // factura. En las líneas de costo el tercero es un empleado/proveedor, no el cliente.
+        $clientes = RegistroFinanciero::where('cuenta_mayor', 'Ingreso')
+            ->whereIn('codigo_proyecto', $codigos)
+            ->whereNotNull('razon_social')->where('razon_social', '!=', '')
+            ->selectRaw('codigo_proyecto, MAX(razon_social) as cli')
+            ->groupBy('codigo_proyecto')->pluck('cli', 'codigo_proyecto');
 
         // Lista de responsables disponibles (para el filtro), de las obras en el corte.
         $responsables = $fichas->pluck('responsable_obra')->map(fn ($r) => trim((string) $r))
@@ -267,13 +276,15 @@ class ConsultaProyectosController extends Controller
             $resp  = trim((string) ($ficha->responsable_obra ?? ''));
             if ($responsable && $resp !== $responsable) continue;
 
-            $nombre = ($ficha->nombre_obra ?? null) ?: ($nombres[$cod] ?? '');
-            if ($q !== '' && stripos($cod.' '.$nombre.' '.($ficha->cliente ?? '').' '.$resp, $q) === false) continue;
+            // Nombre OT y Cliente SIEMPRE del cierre (biable); la ficha solo si el cierre no trae dato.
+            $nombre  = ($nombres[$cod] ?? '') ?: ($ficha->nombre_obra ?? '');
+            $cliente = ($clientes[$cod] ?? '') ?: ($ficha->cliente ?? '');
+            if ($q !== '' && stripos($cod.' '.$nombre.' '.$cliente.' '.$resp, $q) === false) continue;
 
             $obras[] = [
                 'codigo'       => (string) $cod,
                 'nombre'       => (string) $nombre,
-                'cliente'      => (string) ($ficha->cliente ?? ''),
+                'cliente'      => (string) $cliente,
                 'responsable'  => $resp ?: null,
                 'resp_comercial' => trim((string) ($ficha->responsable_comercial ?? '')) ?: null,
                 'tipo'         => $tk,
