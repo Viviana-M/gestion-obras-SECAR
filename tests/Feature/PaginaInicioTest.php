@@ -126,6 +126,29 @@ class PaginaInicioTest extends TestCase
     }
 
     #[Test]
+    public function con_costo_sin_ingreso_usa_el_costo_reconocido_no_el_inventario_por_aplicar(): void
+    {
+        $rf = function (string $cod, string $cm, float $er) {
+            RegistroFinanciero::create([
+                'codigo_proyecto' => $cod, 'nombre_proyecto' => 'Proy '.$cod, 'cuenta_contable' => '61300105',
+                'cuenta_mayor' => $cm, 'estado_er' => $er, 'valor_debito' => 0, 'valor_credito' => 0,
+                'mes' => 7, 'anio' => 2026,
+            ]);
+        };
+        // Solo inventario en cuenta 14 (por aplicar), sin costo reconocido ni ingreso → NO debe aparecer
+        // (Margen por proyecto mostraría $0 al abrirla).
+        $rf('R-050', 'Costos por aplicar', -29_630_000);
+        // Con costo RECONOCIDO (cuenta 6) y sin ingreso → sí aparece.
+        $rf('C-051', 'Costos aplicados', -5_000_000);
+
+        $sin = collect($this->actingAs($this->usuario(['gestion_financiera' => 'ver']))
+            ->get('/dashboard?anio1=2025&anio2=2026')->viewData('sinIngreso'))->pluck('codigo')->all();
+
+        $this->assertNotContains('R-050', $sin);
+        $this->assertContains('C-051', $sin);
+    }
+
+    #[Test]
     public function el_margen_negativo_se_ordena_por_perdida_en_dinero(): void
     {
         $rf = function (string $cod, string $cm, float $er) {

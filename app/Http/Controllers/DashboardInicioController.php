@@ -113,14 +113,16 @@ class DashboardInicioController extends Controller
         $base = collect(array_values($proyAnio2))
             ->reject(fn($p) => $esOverhead($p['codigo']));
 
-        // Grupo 1 — costo sin ingreso (excluye garantías/internos)
+        // Grupo 1 — costo RECONOCIDO (cuenta 6) sin ingreso (excluye garantías/internos). NO se usa el
+        // inventario "por aplicar" (cuenta 14): esas obras muestran $0 en Margen por proyecto, así que
+        // marcarlas como "pendiente de facturar" confundía (aparecían aquí y al abrirlas no había nada).
         $sinIngresoCol = $base
             ->reject(fn($p) => $esGarantia($p['codigo']))
-            ->filter(fn($p) => $p['ingreso'] == 0 && ($p['costo'] + $p['por_aplicar']) > 0)
+            ->filter(fn($p) => $p['ingreso'] == 0 && $p['costo'] > 0)
             ->map(fn($p) => [
                 'codigo'      => $p['codigo'],
                 'nombre'      => $p['nombre'],
-                'costo_total' => $p['costo'] + $p['por_aplicar'],
+                'costo_total' => $p['costo'],
             ])
             ->sortByDesc('costo_total')
             ->values();
