@@ -30,7 +30,7 @@ class ConsultaProyectosController extends Controller
      * ventas, logística): se excluyen del margen por proyecto. Se compara por INICIAL del código
      * (empieza con), así no depende del número de ceros (ADM0099, ADM00099, etc. caen todos).
      */
-    private const PREFIJOS_EXCLUIDOS = ['AD', 'COM', 'VDT', 'LOG'];
+    private const PREFIJOS_EXCLUIDOS = ['AD', 'COM', 'VTD', 'VDT', 'LOG'];
 
     public function __construct()
     {

@@ -137,7 +137,8 @@ class ConsultaProyectosGerenciaTest extends TestCase
         // deben quedar EXCLUIDOS por su inicial (AD/COM/VDT/LOG), sin importar el número de ceros.
         $this->saldo14('ADM00099');   // administración
         $this->saldo14('COM00099');   // comercial
-        $this->saldo14('VDT00002');   // ventas
+        $this->saldo14('VTD00001');   // ventas (VTD)
+        $this->saldo14('VDT00002');   // ventas (VDT, variante con letras cambiadas)
         $this->saldo14('LOG0001');    // logística
         $this->saldo14('AD0099');     // mismo prefijo AD, otra cantidad de ceros
 
@@ -147,7 +148,7 @@ class ConsultaProyectosGerenciaTest extends TestCase
 
         // Solo quedan las obras reales, ordenadas por código.
         $this->assertSame(['C-700', 'O0001'], $cods);
-        foreach (['ADM00099', 'COM00099', 'VDT00002', 'LOG0001', 'AD0099'] as $ov) {
+        foreach (['ADM00099', 'COM00099', 'VTD00001', 'VDT00002', 'LOG0001', 'AD0099'] as $ov) {
             $this->assertNotContains($ov, $cods);
         }
     }
