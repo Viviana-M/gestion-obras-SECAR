@@ -126,7 +126,10 @@ class DashboardInicioController extends Controller
         $margenNegCol = $base
             ->filter(fn($p) => $p['ingreso'] > 0)
             ->map(function ($p) {
-                $util = $p['ingreso'] - $p['costo'] - $p['por_aplicar'];
+                // Margen RECONOCIDO: ingreso − costo en cuenta 6 (NO resta los "costos por aplicar", que
+                // son inventario pendiente de distribuir). Así coincide con Margen por proyecto; antes
+                // restaba el por_aplicar e inflaba la pérdida (p. ej. −$123M en vez del margen real −$6M).
+                $util = $p['ingreso'] - $p['costo'];
                 return [
                     'codigo'   => $p['codigo'],
                     'nombre'   => $p['nombre'],

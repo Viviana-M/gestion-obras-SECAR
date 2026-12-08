@@ -151,11 +151,12 @@
         <div style="border:1px solid #FDE68A;border-radius:10px;overflow:hidden">
             <div style="background:#FEF9C3;padding:10px 14px;border-bottom:1px solid #FDE68A">
                 <div style="display:flex;justify-content:space-between;align-items:center">
-                    <span style="font-size:12px;font-weight:600;color:#854D0E">Con costo, sin ingreso</span>
+                    <span style="font-size:12px;font-weight:600;color:#854D0E">Con costo, sin ingreso en el período</span>
                     <span style="font-size:11px;color:#854D0E">{{ $sinIngresoCount }} obras</span>
                 </div>
                 <div style="font-size:11px;color:#9CA3AF;margin-top:2px">
                     Pendiente de facturar: <strong style="color:#B45309">${{ number_format($sinIngresoTotal, 0, ',', '.') }}</strong>
+                    · pueden tener ingreso en otros meses
                 </div>
             </div>
             <div style="max-height:320px;overflow:auto;padding:10px 12px;display:flex;flex-direction:column;gap:8px">

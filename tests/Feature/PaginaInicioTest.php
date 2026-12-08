@@ -98,6 +98,32 @@ class PaginaInicioTest extends TestCase
     }
 
     #[Test]
+    public function el_margen_negativo_usa_el_margen_reconocido_sin_costos_por_aplicar(): void
+    {
+        $rf = function (string $cod, string $cm, float $er) {
+            RegistroFinanciero::create([
+                'codigo_proyecto' => $cod, 'nombre_proyecto' => 'Proy '.$cod, 'cuenta_contable' => '61300105',
+                'cuenta_mayor' => $cm, 'estado_er' => $er, 'valor_debito' => 0, 'valor_credito' => 0,
+                'mes' => 7, 'anio' => 2026,
+            ]);
+        };
+        // Ingreso 10M, costo reconocido 16M (margen real −6M) y 117M por aplicar (NO entra al margen).
+        $rf('C-200', 'Ingreso', 10_000_000);
+        $rf('C-200', 'Costos aplicados', -16_000_000);
+        $rf('C-200', 'Costos por aplicar', -117_000_000);
+
+        $resp = $this->actingAs($this->usuario(['gestion_financiera' => 'ver']))
+            ->get('/dashboard?anio1=2025&anio2=2026');
+        $resp->assertOk();
+
+        $neg = collect($resp->viewData('margenNegativo'))->keyBy('codigo');
+        $this->assertArrayHasKey('C-200', $neg->all());
+        // El valor en pesos es el MARGEN (−6M), no el costo total con el por aplicar (−123M).
+        $this->assertEqualsWithDelta(-6_000_000, $neg['C-200']['utilidad'], 1);
+        $this->assertEqualsWithDelta(-60.0, $neg['C-200']['margen'], 0.1);
+    }
+
+    #[Test]
     public function el_admin_ve_el_dashboard(): void
     {
         $admin = User::factory()->create(['rol' => 'admin', 'activo' => true]);
