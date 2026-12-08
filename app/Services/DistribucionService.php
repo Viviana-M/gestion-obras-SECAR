@@ -890,7 +890,7 @@ class DistribucionService
      *
      * @return array<string, array{ingreso:float,cat:array<string,float>,total_costo:float,mc:float,mc_pct:?float}>
      */
-    public function esquemaPorObra(int $anio, int $mes): array
+    public function esquemaPorObra(int $anio, int $mes, bool $acumulado = true): array
     {
         $periodoContable = Homologacion::periodo($anio, $mes);
         $mapa14 = Homologacion::vigentesEn($periodoContable)
@@ -902,9 +902,14 @@ class DistribucionService
             return preg_match('/(\d{6,})\s*$/', trim((string) $desc), $m) ? $m[1] : null;
         };
 
-        $corte = function ($q) use ($anio, $mes) {
-            $q->where('anio', '<', $anio)
-              ->orWhere(fn ($s) => $s->where('anio', $anio)->where('mes', '<=', $mes));
+        // Corte: acumulado (todo hasta el mes) o SOLO ese mes (un corte del período elegido).
+        $corte = function ($q) use ($anio, $mes, $acumulado) {
+            if ($acumulado) {
+                $q->where('anio', '<', $anio)
+                  ->orWhere(fn ($s) => $s->where('anio', $anio)->where('mes', '<=', $mes));
+            } else {
+                $q->where('anio', $anio)->where('mes', $mes);
+            }
         };
 
         // Ingreso acumulado (cuenta 41) por obra.

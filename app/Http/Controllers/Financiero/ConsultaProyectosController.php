@@ -44,8 +44,9 @@ class ConsultaProyectosController extends Controller
         $tipo         = $request->get('tipo', 'todos');
         $responsable  = $request->get('responsable');
         $q            = trim((string) $request->get('q', ''));
+        $ocultarCeros = $request->boolean('ocultar_ceros');
 
-        $d = $this->datos($mes, $anio, $departamento, $tipo, $responsable, $q);
+        $d = $this->datos($mes, $anio, $departamento, $tipo, $responsable, $q, $ocultarCeros);
 
         return view('financiero.consulta-proyectos', [
             'obras'        => $d['obras'],
@@ -58,6 +59,7 @@ class ConsultaProyectosController extends Controller
             'tipo'         => $tipo,
             'responsable'  => $responsable,
             'q'            => $q,
+            'ocultarCeros' => $ocultarCeros,
         ]);
     }
 
@@ -65,7 +67,22 @@ class ConsultaProyectosController extends Controller
     {
         [$mes, $anio] = $this->periodo($request);
         $d = $this->datos($mes, $anio, $request->get('departamento'), $request->get('tipo', 'todos'),
-            $request->get('responsable'), trim((string) $request->get('q', '')));
+            $request->get('responsable'), trim((string) $request->get('q', '')), $request->boolean('ocultar_ceros'));
+
+        // Si llegan códigos seleccionados (multiselección en pantalla), el Excel baja SOLO esos y
+        // recalcula los totales para el grupo elegido.
+        $sel = array_filter(array_map('strval', (array) $request->get('codigos', [])));
+        if ($sel) {
+            $set = array_flip($sel);
+            $d['obras'] = array_values(array_filter($d['obras'], fn ($o) => isset($set[(string) $o['codigo']])));
+            $t = ['ingreso' => 0.0, 'cat' => array_fill_keys(self::CATS, 0.0), 'total_costo' => 0.0, 'mc' => 0.0];
+            foreach ($d['obras'] as $o) {
+                $t['ingreso'] += $o['ingreso']; $t['total_costo'] += $o['total_costo']; $t['mc'] += $o['mc'];
+                foreach (self::CATS as $ck) $t['cat'][$ck] += $o['cat'][$ck] ?? 0;
+            }
+            $t['mc_pct'] = abs($t['ingreso']) > 0.5 ? round($t['mc'] / $t['ingreso'] * 100, 1) : null;
+            $d['totales'] = $t;
+        }
 
         $labels = DistribucionService::CATEGORIAS;
         $head = ['Código', 'Obra', 'Cliente', 'Responsable', 'Tipo', 'Ingreso'];
@@ -198,13 +215,15 @@ class ConsultaProyectosController extends Controller
      *
      * @return array{obras: array<int,array<string,mixed>>, totales: array<string,mixed>, responsables: array<int,string>}
      */
-    private function datos(int $mes, int $anio, ?string $departamento, string $tipo, ?string $responsable, string $q): array
+    private function datos(int $mes, int $anio, ?string $departamento, string $tipo, ?string $responsable, string $q, bool $ocultarCeros = false): array
     {
         // Mismas obras que ve Operaciones en Distribución de costos: proyectos con saldo por distribuir
-        // (cuenta 1420 neto ≥ $1) al corte — no todo el portafolio.
+        // (cuenta 1420 neto ≥ $1) al corte = "abiertos a ese mes" — no todo el portafolio.
         $codigos = $this->svc->codigosConSaldoPorDistribuir($anio, $mes);
 
-        $esquema = $this->svc->esquemaPorObra($anio, $mes);  // P&L (ingreso/costos) por obra
+        // Esquema P&L (ingreso/costos) POR MES: un corte del período elegido (no acumulado), para que
+        // la fecha muestre lo movido en ese mes.
+        $esquema = $this->svc->esquemaPorObra($anio, $mes, false);
         $vacio   = ['ingreso' => 0.0, 'cat' => array_fill_keys(self::CATS, 0.0), 'total_costo' => 0.0, 'mc' => 0.0, 'mc_pct' => null];
 
         $fichas  = FichaProyecto::whereIn('codigo_proyecto', $codigos)
@@ -234,6 +253,9 @@ class ConsultaProyectosController extends Controller
 
             // Excluir las Cerradas: solo se muestran Abiertas y Parciales.
             if (isset($cerradas[$cod]) || ($estadoManual[$cod] ?? null) === 'cerrada') continue;
+
+            // Opción de gerencia: ocultar proyectos sin movimiento en el mes (ingreso y costo en $0).
+            if ($ocultarCeros && abs($pnl['ingreso']) < 0.5 && abs($pnl['total_costo']) < 0.5) continue;
 
             $dep = User::departamentoDeCodigo($cod);
             if ($departamento && $dep !== $departamento) continue;

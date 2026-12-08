@@ -10,19 +10,19 @@
     // Esquema (orden pedido por gerencia) y su etiqueta.
     $orden = ['MOI','EQU-MAT-SUM','MOE','MOFIJAOPER','OTROS COSTO'];
     $part = fn($v, $ing) => abs($ing) > 0.5 ? number_format($v / $ing * 100, 1, ',', '.').'%' : '—';
-    // Semáforo financiero por departamento (Mant: verde≥30/ámbar≥27/rojo<27 · Inst: ≥23/≥20/<20,
-    // negativos en rojo). Devuelve [fondo, texto] de COLORES_SEMAFORO según nivelMargenCalor.
+    // Semáforo financiero por departamento. Devuelve [fondo, texto].
     $sem = fn($v, $dep) => \App\Services\DistribucionService::COLORES_SEMAFORO[
         \App\Services\DistribucionService::nivelMargenCalor($v, $dep)
     ];
-    // Color de monto $ por signo (independiente del semáforo).
     $colSigno = fn($v) => $v === null ? '#6B7280' : ($v < 0 ? '#DC2626' : '#15803D');
+    // URL base del Excel (con filtros actuales, SIN códigos: el JS agrega los seleccionados).
+    $excelBase = route('financiero.proyectos.excel', ['mes'=>$mes,'anio'=>$anio,'departamento'=>$departamento,'tipo'=>$tipo,'responsable'=>$responsable,'q'=>$q,'ocultar_ceros'=>$ocultarCeros ? 1 : null]);
 @endphp
 
 <x-page-banner title="Margen por proyecto" icon="📊" :badge="$departamento ? ucfirst($departamento) : null">
-    Consulta de gerencia (<b>solo lectura</b>): margen real por obra y su esquema de costos acumulado al
-    corte del período. Responsable tomado de la ficha del proyecto; compara el margen ofertado vs el real.
-    Muestra solo obras <b>Abiertas y Parciales</b> (las Cerradas no aparecen), tengan o no responsable.
+    Consulta de gerencia (<b>solo lectura</b>): margen real por obra y su esquema de costos <b>del mes elegido</b>
+    (un corte por período). Responsable tomado de la ficha; compara el margen ofertado vs el real.
+    Muestra solo obras <b>Abiertas y Parciales</b> con saldo por distribuir a ese corte (las Cerradas van por otra consulta).
 </x-page-banner>
 
 @if(session('success'))
@@ -33,8 +33,6 @@
 @endif
 
 @if(auth()->user()?->esGerencia())
-{{-- Carga masiva de responsables: sube el Excel maestro de OTs y actualiza responsable_obra
-     (Supervisor responsable) y responsable_comercial (Comercial), cruzando por OT. --}}
 <details class="card" style="margin:1rem 0;padding:14px 16px">
     <summary style="cursor:pointer;font-size:13px;font-weight:600;color:#1B3F6E;list-style:none;display:inline-flex;align-items:center;gap:6px">⬆ Importar responsables</summary>
     <form method="POST" action="{{ route('financiero.proyectos.importar-responsables') }}" enctype="multipart/form-data"
@@ -46,7 +44,6 @@
     </form>
     <p style="font-size:11.5px;color:#6B7280;margin:8px 0 0">
         Sube el Excel maestro de OTs. Debe traer la columna <b>OT</b> y <b>«Supervisor responsable»</b> y/o <b>«Comercial»</b>.
-        Se actualiza cada obra cruzando por OT (código del proyecto); el resto de la ficha no se toca.
     </p>
 </details>
 @endif
@@ -97,108 +94,135 @@
         </div>
         <div class="filtro-field" style="flex:2 1 220px">
             <label class="filtro-label">Buscar proyecto</label>
-            <input type="text" id="buscador" autocomplete="off" placeholder="🔎 Código, obra, cliente o responsable…"
-                onkeydown="if(event.key==='Enter'){event.preventDefault();document.getElementById('form-filtros').submit();}" class="filtro-input">
+            <input type="text" id="buscador" autocomplete="off" placeholder="🔎 Código, obra, cliente o responsable…" class="filtro-input">
         </div>
+        <label class="filtro-field" style="flex:1 1 200px;flex-direction:row;align-items:center;gap:8px;cursor:pointer;font-size:12.5px;color:#374151">
+            <input type="checkbox" name="ocultar_ceros" value="1" {{ $ocultarCeros ? 'checked' : '' }}
+                   onchange="document.getElementById('form-filtros').submit()" style="width:16px;height:16px;cursor:pointer">
+            Ocultar proyectos en $0 (sin movimiento del mes)
+        </label>
     </form>
 </x-filtros-panel>
 
-<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin:1rem 0;flex-wrap:wrap">
-    <div style="font-size:12.5px;color:#6B7280">{{ $meses[$mes] ?? $mes }} {{ $anio }} · <b>{{ count($obras) }}</b> obra(s)</div>
+{{-- Resumen del período (según filtros) + descarga de todo --}}
+<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin:1rem 0;flex-wrap:wrap">
+    <div style="font-size:12.5px;color:#6B7280">
+        {{ $meses[$mes] ?? $mes }} {{ $anio }} · <b>{{ count($obras) }}</b> obra(s)
+        @if(count($obras) > 0)
+        · Ingreso <b style="color:#1B3F6E">{{ $fmt($totales['ingreso']) }}</b>
+        · Costo <b style="color:#374151">{{ $fmt($totales['total_costo']) }}</b>
+        · Margen <b style="color:{{ $colSigno($totales['mc']) }}">{{ $fmt($totales['mc']) }} ({{ $pct($totales['mc_pct']) }})</b>
+        @endif
+    </div>
     @if(count($obras) > 0)
-    <a href="{{ route('financiero.proyectos.excel', ['mes'=>$mes,'anio'=>$anio,'departamento'=>$departamento,'tipo'=>$tipo,'responsable'=>$responsable,'q'=>$q]) }}"
-       style="padding:9px 16px;background:#15803D;color:white;border-radius:8px;font-size:13px;font-weight:600;text-decoration:none;white-space:nowrap">⬇ Descargar Excel</a>
+    <a href="{{ $excelBase }}"
+       style="padding:9px 16px;background:#15803D;color:white;border-radius:8px;font-size:13px;font-weight:600;text-decoration:none;white-space:nowrap">⬇ Descargar Excel (todo)</a>
     @endif
 </div>
 
 @if(count($obras) === 0)
-<div class="card" style="text-align:center;color:#9CA3AF;padding:2rem">No hay proyectos con ingreso o costo para este filtro.</div>
+<div class="card" style="text-align:center;color:#9CA3AF;padding:2rem">No hay proyectos para este filtro{{ $ocultarCeros ? ' (con movimiento en el mes)' : '' }}.</div>
 @else
-<div class="card" style="padding:0;overflow-x:auto">
-    <table style="width:100%;border-collapse:collapse;font-size:12.5px;min-width:860px">
-        <thead>
-            <tr style="background:#1B3F6E;color:white">
-                <th style="padding:10px 14px;text-align:left">Proyecto</th>
-                <th style="padding:10px 14px;text-align:left">Responsable</th>
-                <th style="padding:10px 14px;text-align:left">Tipo</th>
-                <th style="padding:10px 14px;text-align:right">Ingreso</th>
-                <th style="padding:10px 14px;text-align:right">Total costo</th>
-                <th style="padding:10px 14px;text-align:right">MC %</th>
-                <th style="padding:10px 14px;text-align:right">Ofertado %</th>
-            </tr>
-        </thead>
-        <tbody>
-            @foreach($obras as $i => $o)
-            @php $ing = $o['ingreso']; @endphp
-            <tr style="border-bottom:1px solid #F3F4F6;cursor:pointer" onclick="toggleEsq({{ $i }})" title="Ver esquema de costos">
-                <td style="padding:9px 14px">
-                    <span id="caret-esq-{{ $i }}" style="color:#6366F1;display:inline-block;width:12px">▸</span>
-                    <span style="font-family:ui-monospace,monospace;font-weight:600;color:#1B3F6E">{{ $o['codigo'] }}</span>
-                    <div style="font-size:11px;color:#6B7280;margin-left:12px">{{ \Illuminate\Support\Str::limit($o['nombre'] ?: '—', 46) }}@if($o['cliente']) · {{ \Illuminate\Support\Str::limit($o['cliente'], 28) }}@endif</div>
-                </td>
-                <td style="padding:9px 14px;color:{{ $o['responsable'] ? '#374151' : '#9CA3AF' }}">{{ $o['responsable'] ?: '— Sin asignar —' }}</td>
-                <td style="padding:9px 14px;color:#6B7280">{{ ucfirst($o['tipo']) }}</td>
-                <td style="padding:9px 14px;text-align:right;color:#1B3F6E">{{ $fmt($ing) }}</td>
-                <td style="padding:9px 14px;text-align:right;color:#374151">{{ $fmt($o['total_costo']) }}</td>
-                <td style="padding:9px 14px;text-align:right">
-                    @php $s = $sem($o['mc_pct'], $o['departamento']); @endphp
-                    <span style="font-weight:700;padding:2px 9px;border-radius:9px;background:{{ $s[0] }};color:{{ $s[1] }}">{{ $pct($o['mc_pct']) }}</span>
-                </td>
-                <td style="padding:9px 14px;text-align:right;color:#6B7280">{{ $pct($o['ofertado']) }}</td>
-            </tr>
-            <tr id="esq-{{ $i }}" style="display:none;background:#F9FAFB">
-                <td colspan="7" style="padding:4px 14px 12px 32px">
-                    <table style="width:100%;max-width:560px;border-collapse:collapse;font-size:11.5px">
-                        <thead>
-                            <tr style="color:#9CA3AF;text-align:right">
-                                <th style="padding:5px 8px;text-align:left">Esquema de costos</th>
-                                <th style="padding:5px 8px;text-align:right">Valor</th>
-                                <th style="padding:5px 8px;text-align:right">Part. %</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <tr style="border-top:1px solid #E5E7EB">
-                                <td style="padding:5px 8px;font-weight:600;color:#1B3F6E">Ingreso</td>
-                                <td style="padding:5px 8px;text-align:right;font-weight:600">{{ $fmt($ing) }}</td>
-                                <td style="padding:5px 8px;text-align:right;color:#9CA3AF">{{ abs($ing) > 0.5 ? '100,0%' : '—' }}</td>
-                            </tr>
-                            @foreach($orden as $ck)
-                            <tr>
-                                <td style="padding:5px 8px 5px 18px;color:#374151">{{ $cats[$ck] }}</td>
-                                <td style="padding:5px 8px;text-align:right;color:#374151">{{ $fmt($o['cat'][$ck] ?? 0) }}</td>
-                                <td style="padding:5px 8px;text-align:right;color:#9CA3AF">{{ $part($o['cat'][$ck] ?? 0, $ing) }}</td>
-                            </tr>
-                            @endforeach
-                            <tr style="border-top:1px solid #E5E7EB">
-                                <td style="padding:5px 8px;font-weight:700;color:#374151">Total costo</td>
-                                <td style="padding:5px 8px;text-align:right;font-weight:700">{{ $fmt($o['total_costo']) }}</td>
-                                <td style="padding:5px 8px;text-align:right;color:#9CA3AF">{{ $part($o['total_costo'], $ing) }}</td>
-                            </tr>
-                            @php $sd = $sem($o['mc_pct'], $o['departamento']); @endphp
-                            <tr style="border-top:2px solid #BEE3C9;background:#F3F8F4">
-                                <td style="padding:6px 8px;font-weight:800;color:{{ $colSigno($o['mc']) }}">Margen de contribución</td>
-                                <td style="padding:6px 8px;text-align:right;font-weight:800;color:{{ $colSigno($o['mc']) }}">{{ $fmt($o['mc']) }}</td>
-                                <td style="padding:6px 8px;text-align:right;font-weight:800">
-                                    <span style="padding:2px 9px;border-radius:9px;background:{{ $sd[0] }};color:{{ $sd[1] }}">{{ $pct($o['mc_pct']) }}</span>
-                                </td>
-                            </tr>
-                        </tbody>
-                    </table>
-                    @if($o['resp_comercial'])<div style="font-size:11px;color:#9CA3AF;margin-top:6px">Responsable comercial: {{ $o['resp_comercial'] }}</div>@endif
-                </td>
-            </tr>
-            @endforeach
-        </tbody>
-        <tfoot>
-            <tr style="background:#EEF2FF;font-weight:800;border-top:2px solid #C7D2FE">
-                <td style="padding:10px 14px;color:#1B3F6E" colspan="3">Total</td>
-                <td style="padding:10px 14px;text-align:right;color:#1B3F6E">{{ $fmt($totales['ingreso']) }}</td>
-                <td style="padding:10px 14px;text-align:right;color:#1B3F6E">{{ $fmt($totales['total_costo']) }}</td>
-                <td style="padding:10px 14px;text-align:right;color:{{ $colSigno($totales['mc']) }}">{{ $pct($totales['mc_pct']) }}</td>
-                <td></td>
-            </tr>
-        </tfoot>
-    </table>
+<div id="grid-proyectos" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px">
+    @foreach($obras as $i => $o)
+    @php
+        $ing = $o['ingreso'];
+        $s = $sem($o['mc_pct'], $o['departamento']);
+        $buscable = strtolower($o['codigo'].' '.($o['nombre'] ?? '').' '.($o['cliente'] ?? '').' '.($o['responsable'] ?? ''));
+    @endphp
+    <div class="proj-card" data-text="{{ $buscable }}" data-ing="{{ $o['ingreso'] }}" data-costo="{{ $o['total_costo'] }}" data-mc="{{ $o['mc'] }}"
+         style="background:#fff;border:1px solid #E5E9F0;border-left:5px solid {{ $s[1] }};border-radius:12px;padding:13px 15px;display:flex;flex-direction:column;gap:9px">
+
+        {{-- Encabezado: selección + código + tipo --}}
+        <div style="display:flex;align-items:flex-start;gap:9px">
+            <input type="checkbox" class="sel-proj" value="{{ $o['codigo'] }}" title="Seleccionar"
+                   style="width:17px;height:17px;margin-top:2px;cursor:pointer;flex:0 0 auto">
+            <div style="flex:1;min-width:0">
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                    <span style="font-family:ui-monospace,monospace;font-weight:800;color:#1B3F6E;font-size:14px">{{ $o['codigo'] }}</span>
+                    <span style="font-size:10.5px;color:#6B7280;background:#F1F3F7;border-radius:6px;padding:1px 7px">{{ ucfirst($o['tipo']) }}</span>
+                </div>
+                <div style="font-size:12px;color:#374151;margin-top:2px">{{ \Illuminate\Support\Str::limit($o['nombre'] ?: '—', 52) }}</div>
+                @if($o['cliente'])<div style="font-size:11px;color:#9CA3AF">{{ \Illuminate\Support\Str::limit($o['cliente'], 40) }}</div>@endif
+            </div>
+        </div>
+
+        {{-- Responsable --}}
+        <div style="font-size:12px;color:{{ $o['responsable'] ? '#1B4C7A' : '#9CA3AF' }};display:flex;align-items:center;gap:6px">
+            <span>👤</span><span>{{ $o['responsable'] ?: '— Sin asignar —' }}</span>
+        </div>
+
+        {{-- Métricas --}}
+        <div style="display:flex;gap:10px;flex-wrap:wrap;border-top:1px solid #F1F3F7;padding-top:9px">
+            <div style="flex:1 1 90px">
+                <div style="font-size:10px;color:#9CA3AF;text-transform:uppercase;letter-spacing:.03em">Ingreso</div>
+                <div style="font-size:13.5px;font-weight:700;color:#1B3F6E">{{ $fmt($ing) }}</div>
+            </div>
+            <div style="flex:1 1 90px">
+                <div style="font-size:10px;color:#9CA3AF;text-transform:uppercase;letter-spacing:.03em">Costo</div>
+                <div style="font-size:13.5px;font-weight:700;color:#374151">{{ $fmt($o['total_costo']) }}</div>
+            </div>
+            <div style="flex:1 1 90px">
+                <div style="font-size:10px;color:#9CA3AF;text-transform:uppercase;letter-spacing:.03em">Margen</div>
+                <div style="display:flex;align-items:center;gap:6px">
+                    <span style="font-weight:800;padding:2px 9px;border-radius:9px;background:{{ $s[0] }};color:{{ $s[1] }};font-size:12.5px">{{ $pct($o['mc_pct']) }}</span>
+                    <span style="font-size:12px;font-weight:600;color:{{ $colSigno($o['mc']) }}">{{ $fmt($o['mc']) }}</span>
+                </div>
+            </div>
+        </div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+            <span style="font-size:11px;color:#9CA3AF">Ofertado: <b style="color:#6B7280">{{ $pct($o['ofertado']) }}</b></span>
+            <button type="button" onclick="toggleEsq({{ $i }})"
+                    style="background:none;border:none;color:#6366F1;font-size:11.5px;font-weight:600;cursor:pointer;padding:0">
+                <span id="caret-esq-{{ $i }}">▸</span> Ver esquema
+            </button>
+        </div>
+
+        {{-- Esquema de costos (expandible) --}}
+        <div id="esq-{{ $i }}" style="display:none;border-top:1px dashed #E5E9F0;padding-top:8px">
+            <table style="width:100%;border-collapse:collapse;font-size:11px">
+                <tr style="color:#9CA3AF">
+                    <td style="padding:3px 4px">Ingreso</td>
+                    <td style="padding:3px 4px;text-align:right;font-weight:600;color:#1B3F6E">{{ $fmt($ing) }}</td>
+                    <td style="padding:3px 4px;text-align:right">{{ abs($ing) > 0.5 ? '100,0%' : '—' }}</td>
+                </tr>
+                @foreach($orden as $ck)
+                <tr>
+                    <td style="padding:3px 4px 3px 12px;color:#374151">{{ $cats[$ck] }}</td>
+                    <td style="padding:3px 4px;text-align:right;color:#374151">{{ $fmt($o['cat'][$ck] ?? 0) }}</td>
+                    <td style="padding:3px 4px;text-align:right;color:#9CA3AF">{{ $part($o['cat'][$ck] ?? 0, $ing) }}</td>
+                </tr>
+                @endforeach
+                <tr style="border-top:1px solid #E5E7EB">
+                    <td style="padding:3px 4px;font-weight:700;color:#374151">Total costo</td>
+                    <td style="padding:3px 4px;text-align:right;font-weight:700">{{ $fmt($o['total_costo']) }}</td>
+                    <td style="padding:3px 4px;text-align:right;color:#9CA3AF">{{ $part($o['total_costo'], $ing) }}</td>
+                </tr>
+                <tr style="border-top:2px solid #BEE3C9;background:#F3F8F4">
+                    <td style="padding:4px;font-weight:800;color:{{ $colSigno($o['mc']) }}">Margen</td>
+                    <td style="padding:4px;text-align:right;font-weight:800;color:{{ $colSigno($o['mc']) }}">{{ $fmt($o['mc']) }}</td>
+                    <td style="padding:4px;text-align:right;font-weight:800">{{ $pct($o['mc_pct']) }}</td>
+                </tr>
+            </table>
+            @if($o['resp_comercial'])<div style="font-size:10.5px;color:#9CA3AF;margin-top:5px">Comercial: {{ $o['resp_comercial'] }}</div>@endif
+        </div>
+    </div>
+    @endforeach
+</div>
+
+{{-- Barra de subtotal de seleccionados (aparece al marcar ≥1) --}}
+<div id="barra-sel" style="display:none;position:sticky;bottom:12px;margin-top:16px;z-index:20;
+     background:#1B3F6E;color:#fff;border-radius:12px;padding:12px 16px;box-shadow:0 6px 20px rgba(0,0,0,.18);
+     align-items:center;gap:16px;flex-wrap:wrap">
+    <div style="font-weight:700"><span id="sel-count">0</span> seleccionados</div>
+    <div style="font-size:12.5px;opacity:.95">Ingreso <b id="sel-ing">$0</b></div>
+    <div style="font-size:12.5px;opacity:.95">Costo <b id="sel-costo">$0</b></div>
+    <div style="font-size:12.5px;opacity:.95">Margen <b id="sel-mc">$0</b> (<span id="sel-mcpct">—</span>)</div>
+    <div style="margin-left:auto;display:flex;gap:8px">
+        <a id="btn-excel-sel" href="#" style="padding:8px 14px;background:#15803D;color:#fff;border-radius:8px;font-size:12.5px;font-weight:700;text-decoration:none">⬇ Descargar seleccionados</a>
+        <button type="button" onclick="limpiarSel()" style="padding:8px 14px;background:rgba(255,255,255,.15);color:#fff;border:none;border-radius:8px;font-size:12.5px;font-weight:600;cursor:pointer">Limpiar</button>
+    </div>
 </div>
 @endif
 
@@ -208,19 +232,63 @@ function toggleEsq(i) {
     var car = document.getElementById('caret-esq-' + i);
     if (!det) return;
     var open = det.style.display !== 'none';
-    det.style.display = open ? 'none' : 'table-row';
+    det.style.display = open ? 'none' : 'block';
     if (car) car.textContent = open ? '▸' : '▾';
 }
-// Buscador en vivo sobre la fila principal (su fila de esquema la sigue).
+
+var EXCEL_BASE = @json($excelBase);
+
+function fmtMoney(n) {
+    try { return '$' + Math.round(n).toLocaleString('es-CO'); }
+    catch (e) { return '$' + Math.round(n); }
+}
+
+function recalcSel() {
+    var marcados = Array.prototype.slice.call(document.querySelectorAll('.sel-proj:checked'));
+    var barra = document.getElementById('barra-sel');
+    if (!barra) return;
+    if (marcados.length === 0) { barra.style.display = 'none'; return; }
+
+    var ing = 0, costo = 0, mc = 0, codigos = [];
+    marcados.forEach(function (ch) {
+        var card = ch.closest('.proj-card');
+        ing   += parseFloat(card.getAttribute('data-ing')) || 0;
+        costo += parseFloat(card.getAttribute('data-costo')) || 0;
+        mc    += parseFloat(card.getAttribute('data-mc')) || 0;
+        codigos.push(ch.value);
+    });
+    document.getElementById('sel-count').textContent = marcados.length;
+    document.getElementById('sel-ing').textContent   = fmtMoney(ing);
+    document.getElementById('sel-costo').textContent = fmtMoney(costo);
+    document.getElementById('sel-mc').textContent    = fmtMoney(mc);
+    document.getElementById('sel-mcpct').textContent = Math.abs(ing) > 0.5 ? (mc / ing * 100).toFixed(1).replace('.', ',') + '%' : '—';
+
+    // URL de Excel con solo los seleccionados.
+    var sep = EXCEL_BASE.indexOf('?') === -1 ? '?' : '&';
+    var qs = codigos.map(function (c) { return 'codigos[]=' + encodeURIComponent(c); }).join('&');
+    document.getElementById('btn-excel-sel').setAttribute('href', EXCEL_BASE + sep + qs);
+
+    barra.style.display = 'flex';
+}
+
+function limpiarSel() {
+    document.querySelectorAll('.sel-proj:checked').forEach(function (ch) { ch.checked = false; });
+    recalcSel();
+}
+
+document.querySelectorAll('.sel-proj').forEach(function (ch) {
+    ch.addEventListener('change', recalcSel);
+});
+
+// Buscador en vivo sobre las tarjetas.
 (function () {
     var inp = document.getElementById('buscador');
     if (!inp) return;
     inp.addEventListener('input', function () {
         var term = this.value.trim().toLowerCase();
-        document.querySelectorAll('tbody tr').forEach(function (tr) {
-            if (tr.id && tr.id.indexOf('esq-') === 0) return;
-            var show = term === '' || (tr.textContent || '').toLowerCase().indexOf(term) !== -1;
-            tr.style.display = show ? '' : 'none';
+        document.querySelectorAll('#grid-proyectos .proj-card').forEach(function (card) {
+            var show = term === '' || (card.getAttribute('data-text') || '').indexOf(term) !== -1;
+            card.style.display = show ? '' : 'none';
         });
     });
 })();

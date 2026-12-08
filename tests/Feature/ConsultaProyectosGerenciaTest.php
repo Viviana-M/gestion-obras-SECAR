@@ -154,6 +154,64 @@ class ConsultaProyectosGerenciaTest extends TestCase
     }
 
     #[Test]
+    public function muestra_el_corte_del_mes_elegido_no_acumulado(): void
+    {
+        $this->homolog('14200105', 'EQU-MAT-SUM');
+        $this->saldo14('C-700');                      // saldo pendiente → aparece
+        $this->ingreso('C-700', 100000, 6, 2026);     // movimiento de junio
+        $this->ingreso('C-700', 300000, 7, 2026);     // movimiento de julio
+        $this->costo('C-700', '14200105', 50000, 7, 2026);
+
+        $o = collect($this->actingAs($this->gerente())
+            ->get(route('financiero.proyectos', ['mes' => 7, 'anio' => 2026]))
+            ->viewData('obras'))->keyBy('codigo');
+
+        // Solo el movimiento de JULIO (300k), NO el acumulado junio+julio (400k).
+        $this->assertEqualsWithDelta(300000, $o['C-700']['ingreso'], 0.5);
+        $this->assertEqualsWithDelta(50000, $o['C-700']['total_costo'], 0.5);
+    }
+
+    #[Test]
+    public function ocultar_ceros_esconde_los_proyectos_sin_movimiento_del_mes(): void
+    {
+        $this->homolog('14200105', 'EQU-MAT-SUM');
+        // Con movimiento en julio.
+        $this->ingreso('C-700', 1000000, 7, 2026);
+        $this->costo('C-700', '14200105', 300000, 7, 2026);
+        $this->saldo14('C-700');
+        // Con saldo por distribuir pero SIN movimiento en julio ($0 ese mes).
+        $this->saldo14('C-800');
+
+        // Sin ocultar: aparecen las dos.
+        $todas = collect($this->actingAs($this->gerente())
+            ->get(route('financiero.proyectos', ['mes' => 7, 'anio' => 2026]))
+            ->viewData('obras'))->pluck('codigo')->all();
+        $this->assertEqualsCanonicalizing(['C-700', 'C-800'], $todas);
+
+        // Ocultando los $0: solo la que tuvo movimiento.
+        $conMov = collect($this->actingAs($this->gerente())
+            ->get(route('financiero.proyectos', ['mes' => 7, 'anio' => 2026, 'ocultar_ceros' => 1]))
+            ->viewData('obras'))->pluck('codigo')->all();
+        $this->assertSame(['C-700'], $conMov);
+    }
+
+    #[Test]
+    public function el_excel_baja_solo_los_proyectos_seleccionados(): void
+    {
+        Excel::fake();
+        $this->seedEsc(); // C-700 y O0001
+
+        $this->actingAs($this->gerente())
+            ->get(route('financiero.proyectos.excel', ['mes' => 7, 'anio' => 2026, 'codigos' => ['O0001']]))
+            ->assertOk();
+
+        Excel::assertDownloaded('Proyectos_gerencia_todos_202607.xlsx', function ($export) {
+            $plano = json_encode($export->array(), JSON_UNESCAPED_UNICODE);
+            return str_contains($plano, 'O0001') && ! str_contains($plano, 'C-700');
+        });
+    }
+
+    #[Test]
     public function filtra_por_departamento_tipo_y_responsable(): void
     {
         $this->seedEsc();
