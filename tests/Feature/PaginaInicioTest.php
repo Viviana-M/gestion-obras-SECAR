@@ -126,7 +126,7 @@ class PaginaInicioTest extends TestCase
     }
 
     #[Test]
-    public function el_panel_de_riesgo_excluye_las_obras_cerradas(): void
+    public function el_panel_de_riesgo_marca_las_cerradas_para_enlazar_a_proyectos_cerrados(): void
     {
         $user = $this->usuario(['gestion_financiera' => 'ver']);
         $rf = function (string $cod, string $cm, float $er) {
@@ -136,21 +136,24 @@ class PaginaInicioTest extends TestCase
                 'mes' => 7, 'anio' => 2026,
             ]);
         };
-        // Abierta con margen negativo → aparece.
+        // Abierta con margen negativo → aparece y NO está marcada como cerrada.
         $rf('C-300', 'Ingreso', 10_000_000); $rf('C-300', 'Costos aplicados', -16_000_000);
-        // Cerrada por estado manual → NO aparece (y no dejaría enlace roto a Margen).
+        // Cerrada (estado manual) con margen negativo → aparece y SÍ marcada como cerrada.
         $rf('C-400', 'Ingreso', 10_000_000); $rf('C-400', 'Costos aplicados', -16_000_000);
         ObraEstado::create(['codigo_proyecto' => 'C-400', 'estado' => 'cerrada']);
-        // Cerrada por cierre contable → NO aparece.
+        // Cerrada (cierre contable) → aparece y marcada como cerrada.
         $rf('C-500', 'Ingreso', 5_000_000); $rf('C-500', 'Costos aplicados', -9_000_000);
         ProyectoCerrado::create(['codigo_proyecto' => 'C-500', 'tipo_cierre' => 'total', 'user_id' => $user->id]);
 
         $neg = collect($this->actingAs($user)->get('/dashboard?anio1=2025&anio2=2026')
-            ->viewData('margenNegativo'))->pluck('codigo')->all();
+            ->viewData('margenNegativo'))->keyBy('codigo');
 
-        $this->assertContains('C-300', $neg);
-        $this->assertNotContains('C-400', $neg);
-        $this->assertNotContains('C-500', $neg);
+        // Las tres se muestran (ya no se ocultan las cerradas).
+        $this->assertEqualsCanonicalizing(['C-300', 'C-400', 'C-500'], $neg->keys()->all());
+        // Y quedan marcadas según su estado, para enlazar a la ruta correcta.
+        $this->assertFalse($neg['C-300']['cerrada']);
+        $this->assertTrue($neg['C-400']['cerrada']);
+        $this->assertTrue($neg['C-500']['cerrada']);
     }
 
     #[Test]

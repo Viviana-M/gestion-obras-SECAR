@@ -269,6 +269,18 @@ class ConsultaProyectosController extends Controller
         $esquema = $this->svc->esquemaPorObra($anio, $mes);
         $vacio   = ['ingreso' => 0.0, 'cat' => array_fill_keys(self::CATS, 0.0), 'total_costo' => 0.0, 'mc' => 0.0, 'mc_pct' => null];
 
+        // Búsqueda puntual (q de ≥3 caracteres): en Margen, incluir también las obras que coincidan
+        // AUNQUE no tengan saldo por distribuir (ej. abrir desde el panel de riesgo una obra que ya
+        // distribuyó todo su inventario). Se buscan entre las obras con ingreso/costo del corte.
+        if (! $soloCerradas && mb_strlen($q) >= 3) {
+            $qU = mb_strtoupper($q);
+            $extra = array_values(array_filter(array_keys($esquema),
+                fn ($c) => str_contains(mb_strtoupper((string) $c), $qU)));
+            if ($extra) {
+                $codigos = array_values(array_unique(array_merge($codigos, $extra)));
+            }
+        }
+
         $fichas  = FichaProyecto::whereIn('codigo_proyecto', $codigos)
             ->get(['codigo_proyecto', 'nombre_obra', 'cliente', 'responsable_obra', 'responsable_comercial', 'margen_ofertado'])
             ->keyBy('codigo_proyecto');

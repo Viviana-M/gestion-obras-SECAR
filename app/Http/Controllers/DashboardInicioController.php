@@ -51,13 +51,12 @@ class DashboardInicioController extends Controller
         $margen2          = $totalIngreso2 > 0 ? round($totalUtilidad2 / $totalIngreso2 * 100, 1) : 0;
 
         // ── PANEL DE PROYECTOS EN RIESGO (año analizado = $anio2) ──────────
-        // Obras CERRADAS: se excluyen del panel de riesgo. Mismo criterio que "Margen por proyecto"
-        // (cualquier cierre contable o estado manual cerrada/total), para que cada tarjeta enlace a una
-        // obra que SÍ aparece allí (antes se dejaban pasar las cerradas por estado/parcial y el enlace
-        // no las encontraba).
-        $cerradosTotales = ProyectoCerrado::pluck('codigo_proyecto')
+        // Conjunto de obras CERRADAS (cualquier cierre contable o estado manual cerrada/total). No se
+        // excluyen del panel: se MARCAN para que su tarjeta enlace a "Proyectos cerrados" (donde sí
+        // aparecen) en vez de a "Margen por proyecto" (que solo muestra abiertas).
+        $cerradasSet = ProyectoCerrado::pluck('codigo_proyecto')
             ->merge(ObraEstado::whereIn('estado', ['cerrada', 'cerrada_total'])->pluck('codigo_proyecto'))
-            ->unique()->values()->all();
+            ->unique()->flip();
 
         // Prefijos de garantía/internos: no disparan alerta "sin ingreso".
         // 'MO' cubre MOA, MOB y MOC.
@@ -107,7 +106,6 @@ class DashboardInicioController extends Controller
         };
 
         $base = collect(array_values($proyAnio2))
-            ->reject(fn($p) => in_array($p['codigo'], $cerradosTotales))
             ->reject(fn($p) => $esOverhead($p['codigo']));
 
         // Grupo 1 — costo sin ingreso (excluye garantías/internos)
@@ -157,7 +155,11 @@ class DashboardInicioController extends Controller
             ->whereNotNull('razon_social')->where('razon_social', '!=', '')
             ->selectRaw('codigo_proyecto, MAX(razon_social) as cli')
             ->groupBy('codigo_proyecto')->pluck('cli', 'codigo_proyecto');
-        $addCli = fn ($p) => $p + ['cliente' => $clientesRiesgo[$p['codigo']] ?? null];
+        // Cada ítem lleva su cliente y si está CERRADA (para enlazar a la ruta correcta).
+        $addCli = fn ($p) => $p + [
+            'cliente' => $clientesRiesgo[$p['codigo']] ?? null,
+            'cerrada' => $cerradasSet->has($p['codigo']),
+        ];
         $sinIngreso     = $sinIngreso->map($addCli)->values();
         $margenNegativo = $margenNegativo->map($addCli)->values();
         // ───────────────────────────────────────────────────────────────

@@ -307,6 +307,28 @@ class ConsultaProyectosGerenciaTest extends TestCase
     }
 
     #[Test]
+    public function al_buscar_un_codigo_lo_encuentra_aunque_no_tenga_saldo_por_distribuir(): void
+    {
+        $this->homolog('14200105', 'EQU-MAT-SUM');
+        // Obra con ingreso y costo pero SIN saldo por distribuir (ya distribuyó todo) → no está en el
+        // universo normal de Margen, pero al buscar su código debe aparecer igual.
+        $this->ingreso('C-808', 1000000, 7, 2026);
+        $this->costo('C-808', '14200105', 1600000, 7, 2026);
+
+        // Sin buscar: no aparece.
+        $sin = collect($this->actingAs($this->gerente())
+            ->get(route('financiero.proyectos', ['mes' => 7, 'anio' => 2026]))
+            ->viewData('obras'))->pluck('codigo')->all();
+        $this->assertNotContains('C-808', $sin);
+
+        // Buscando su código: sí aparece.
+        $con = collect($this->actingAs($this->gerente())
+            ->get(route('financiero.proyectos', ['mes' => 7, 'anio' => 2026, 'q' => 'C-808']))
+            ->viewData('obras'))->pluck('codigo')->all();
+        $this->assertContains('C-808', $con);
+    }
+
+    #[Test]
     public function proyectos_cerrados_muestra_solo_las_cerradas(): void
     {
         $this->homolog('14200105', 'EQU-MAT-SUM');

@@ -132,11 +132,12 @@
 <div style="background:white;border-radius:10px;padding:16px;border:1px solid #E5E7EB;margin-top:1rem">
     <div style="margin-bottom:12px">
         <div style="font-size:14px;font-weight:600;color:#1B3F6E">Proyectos en riesgo · {{ $anio2 }}</div>
-        <div style="font-size:11px;color:#9CA3AF">Dónde mirar este año — obras cerradas excluidas · tocá un proyecto para abrirlo</div>
+        <div style="font-size:11px;color:#9CA3AF">Dónde mirar este año · tocá un proyecto para abrirlo (abiertas en Margen, cerradas en Proyectos cerrados)</div>
     </div>
 
     @php
-        $rutaProy = fn($cod) => route('financiero.proyectos', ['q' => $cod]);
+        // Cada proyecto enlaza a la ruta donde SÍ aparece: cerrada → Proyectos cerrados, abierta → Margen.
+        $rutaProy = fn($p) => route($p['cerrada'] ? 'financiero.proyectos.cerrados' : 'financiero.proyectos', ['q' => $p['codigo']]);
         $maxCosto = max(1, (float) ($sinIngreso->max('costo_total') ?? 0));
         $maxNeg   = max(1, (float) ($margenNegativo->map(fn($p) => abs($p['margen'] ?? 0))->max() ?? 0));
     @endphp
@@ -162,11 +163,12 @@
             <div style="max-height:320px;overflow:auto;padding:10px 12px;display:flex;flex-direction:column;gap:8px">
                 @forelse($sinIngreso as $p)
                 @php $sev = min(100, round(($p['costo_total'] / $maxCosto) * 100)); @endphp
-                <a href="{{ $rutaProy($p['codigo']) }}" class="riesgo-card" title="Abrir en Margen por proyecto"
+                <a href="{{ $rutaProy($p) }}" class="riesgo-card" title="{{ $p['cerrada'] ? 'Abrir en Proyectos cerrados' : 'Abrir en Margen por proyecto' }}"
                    style="display:block;text-decoration:none;background:#fff;border:1px solid #FDE68A;border-radius:10px;padding:9px 11px">
                     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
                         <div style="min-width:0">
                             <span style="font-family:ui-monospace,monospace;font-weight:800;color:#fff;background:#1B3F6E;padding:1px 7px;border-radius:6px;font-size:11px">{{ $p['codigo'] }}</span>
+                            @if($p['cerrada'])<span style="font-size:9px;font-weight:700;color:#6B7280;background:#F3F4F6;border:1px solid #E5E7EB;border-radius:5px;padding:0 5px;margin-left:4px">CERRADA</span>@endif
                             <div style="font-size:12px;font-weight:600;color:#374151;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ \Illuminate\Support\Str::limit($p['nombre'], 30) }}</div>
                             @if(!empty($p['cliente']))<div style="font-size:10.5px;color:#9CA3AF;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ \Illuminate\Support\Str::limit($p['cliente'], 30) }}</div>@endif
                         </div>
@@ -202,11 +204,12 @@
             <div style="max-height:320px;overflow:auto;padding:10px 12px;display:flex;flex-direction:column;gap:8px">
                 @forelse($margenNegativo as $p)
                 @php $sev = min(100, round((abs($p['margen'] ?? 0) / $maxNeg) * 100)); @endphp
-                <a href="{{ $rutaProy($p['codigo']) }}" class="riesgo-card" title="Abrir en Margen por proyecto"
+                <a href="{{ $rutaProy($p) }}" class="riesgo-card" title="{{ $p['cerrada'] ? 'Abrir en Proyectos cerrados' : 'Abrir en Margen por proyecto' }}"
                    style="display:block;text-decoration:none;background:#fff;border:1px solid #FECACA;border-radius:10px;padding:9px 11px">
                     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
                         <div style="min-width:0">
                             <span style="font-family:ui-monospace,monospace;font-weight:800;color:#fff;background:#1B3F6E;padding:1px 7px;border-radius:6px;font-size:11px">{{ $p['codigo'] }}</span>
+                            @if($p['cerrada'])<span style="font-size:9px;font-weight:700;color:#6B7280;background:#F3F4F6;border:1px solid #E5E7EB;border-radius:5px;padding:0 5px;margin-left:4px">CERRADA</span>@endif
                             <div style="font-size:12px;font-weight:600;color:#374151;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ \Illuminate\Support\Str::limit($p['nombre'], 30) }}</div>
                             @if(!empty($p['cliente']))<div style="font-size:10.5px;color:#9CA3AF;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ \Illuminate\Support\Str::limit($p['cliente'], 30) }}</div>@endif
                         </div>
