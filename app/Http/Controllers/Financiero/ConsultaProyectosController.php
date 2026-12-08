@@ -25,6 +25,9 @@ class ConsultaProyectosController extends Controller
 
     private const CATS = ['MOI', 'EQU-MAT-SUM', 'MOE', 'MOFIJAOPER', 'OTROS COSTO'];
 
+    /** Códigos de overhead/administrativos que NO son obras: se excluyen del margen por proyecto. */
+    private const CODIGOS_EXCLUIDOS = ['COM0099', 'ADM0099', 'VTD00001', 'VDT00002'];
+
     public function __construct()
     {
         $this->svc = new DistribucionService();
@@ -221,6 +224,9 @@ class ConsultaProyectosController extends Controller
         foreach ($codigos as $cod) {
             $pnl = $esquema[$cod] ?? $vacio;
 
+            // Excluir códigos de overhead/administrativos (no son obras): COM/ADM/VTD/VDT 0099.
+            if (in_array(strtoupper(trim((string) $cod)), self::CODIGOS_EXCLUIDOS, true)) continue;
+
             // Excluir las Cerradas: solo se muestran Abiertas y Parciales.
             if (isset($cerradas[$cod]) || ($estadoManual[$cod] ?? null) === 'cerrada') continue;
 
@@ -259,14 +265,8 @@ class ConsultaProyectosController extends Controller
             foreach (self::CATS as $ck) $tot['cat'][$ck] += $pnl['cat'][$ck] ?? 0;
         }
 
-        // Peor margen primero (los $null al final): lo que gerencia debe revisar.
-        usort($obras, function ($a, $b) {
-            $am = $a['mc_pct']; $bm = $b['mc_pct'];
-            if ($am === null && $bm === null) return 0;
-            if ($am === null) return 1;
-            if ($bm === null) return -1;
-            return $am <=> $bm;
-        });
+        // Orden por Código de Proyecto (ascendente).
+        usort($obras, fn ($a, $b) => strcmp((string) $a['codigo'], (string) $b['codigo']));
 
         $tot['mc_pct'] = abs($tot['ingreso']) > 0.5 ? round($tot['mc'] / $tot['ingreso'] * 100, 1) : null;
 
