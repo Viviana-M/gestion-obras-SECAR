@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ObraEstado;
 use App\Models\ProyectoCerrado;
 use App\Models\RegistroFinanciero;
 use Illuminate\Http\Request;
@@ -50,10 +51,13 @@ class DashboardInicioController extends Controller
         $margen2          = $totalIngreso2 > 0 ? round($totalUtilidad2 / $totalIngreso2 * 100, 1) : 0;
 
         // ── PANEL DE PROYECTOS EN RIESGO (año analizado = $anio2) ──────────
-        // Obras cerradas totales: ya no necesitan acción, se excluyen.
-        $cerradosTotales = ProyectoCerrado::where('tipo_cierre', 'total')
-            ->pluck('codigo_proyecto')
-            ->toArray();
+        // Obras CERRADAS: se excluyen del panel de riesgo. Mismo criterio que "Margen por proyecto"
+        // (cualquier cierre contable o estado manual cerrada/total), para que cada tarjeta enlace a una
+        // obra que SÍ aparece allí (antes se dejaban pasar las cerradas por estado/parcial y el enlace
+        // no las encontraba).
+        $cerradosTotales = ProyectoCerrado::pluck('codigo_proyecto')
+            ->merge(ObraEstado::whereIn('estado', ['cerrada', 'cerrada_total'])->pluck('codigo_proyecto'))
+            ->unique()->values()->all();
 
         // Prefijos de garantía/internos: no disparan alerta "sin ingreso".
         // 'MO' cubre MOA, MOB y MOC.

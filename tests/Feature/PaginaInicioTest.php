@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Models\ObraEstado;
+use App\Models\ProyectoCerrado;
 use App\Models\RegistroFinanciero;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -121,6 +123,34 @@ class PaginaInicioTest extends TestCase
         // El valor en pesos es el MARGEN (−6M), no el costo total con el por aplicar (−123M).
         $this->assertEqualsWithDelta(-6_000_000, $neg['C-200']['utilidad'], 1);
         $this->assertEqualsWithDelta(-60.0, $neg['C-200']['margen'], 0.1);
+    }
+
+    #[Test]
+    public function el_panel_de_riesgo_excluye_las_obras_cerradas(): void
+    {
+        $user = $this->usuario(['gestion_financiera' => 'ver']);
+        $rf = function (string $cod, string $cm, float $er) {
+            RegistroFinanciero::create([
+                'codigo_proyecto' => $cod, 'nombre_proyecto' => 'Proy '.$cod, 'cuenta_contable' => '61300105',
+                'cuenta_mayor' => $cm, 'estado_er' => $er, 'valor_debito' => 0, 'valor_credito' => 0,
+                'mes' => 7, 'anio' => 2026,
+            ]);
+        };
+        // Abierta con margen negativo → aparece.
+        $rf('C-300', 'Ingreso', 10_000_000); $rf('C-300', 'Costos aplicados', -16_000_000);
+        // Cerrada por estado manual → NO aparece (y no dejaría enlace roto a Margen).
+        $rf('C-400', 'Ingreso', 10_000_000); $rf('C-400', 'Costos aplicados', -16_000_000);
+        ObraEstado::create(['codigo_proyecto' => 'C-400', 'estado' => 'cerrada']);
+        // Cerrada por cierre contable → NO aparece.
+        $rf('C-500', 'Ingreso', 5_000_000); $rf('C-500', 'Costos aplicados', -9_000_000);
+        ProyectoCerrado::create(['codigo_proyecto' => 'C-500', 'tipo_cierre' => 'total', 'user_id' => $user->id]);
+
+        $neg = collect($this->actingAs($user)->get('/dashboard?anio1=2025&anio2=2026')
+            ->viewData('margenNegativo'))->pluck('codigo')->all();
+
+        $this->assertContains('C-300', $neg);
+        $this->assertNotContains('C-400', $neg);
+        $this->assertNotContains('C-500', $neg);
     }
 
     #[Test]
