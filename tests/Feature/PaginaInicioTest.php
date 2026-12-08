@@ -126,6 +126,34 @@ class PaginaInicioTest extends TestCase
     }
 
     #[Test]
+    public function el_margen_del_panel_es_acumulado_no_solo_del_anio(): void
+    {
+        $rf = function (string $cod, string $cm, float $er, int $anio, int $mes) {
+            RegistroFinanciero::create([
+                'codigo_proyecto' => $cod, 'nombre_proyecto' => 'Proy '.$cod, 'cuenta_contable' => '61300105',
+                'cuenta_mayor' => $cm, 'estado_er' => $er, 'valor_debito' => 0, 'valor_credito' => 0,
+                'mes' => $mes, 'anio' => $anio,
+            ]);
+        };
+        // Facturó fuerte en 2025 (ingreso 647M, costo 498M = margen +); en 2026 solo un costo chico.
+        $rf('C-909', 'Ingreso', 647_000_000, 2025, 6);
+        $rf('C-909', 'Costos aplicados', -498_000_000, 2025, 6);
+        $rf('C-909', 'Costos aplicados', -3_000_000, 2026, 2);
+
+        $resp = $this->actingAs($this->usuario(['gestion_financiera' => 'ver']))
+            ->get('/dashboard?anio1=2025&anio2=2026');
+        $resp->assertOk();
+
+        $neg = collect($resp->viewData('margenNegativo'))->pluck('codigo')->all();
+        $sin = collect($resp->viewData('sinIngreso'))->pluck('codigo')->all();
+
+        // Acumulado el margen es positivo → NO aparece como pérdida ni como "sin ingreso"
+        // (con el cálculo viejo solo-del-año habría salido en "con costo, sin ingreso").
+        $this->assertNotContains('C-909', $neg);
+        $this->assertNotContains('C-909', $sin);
+    }
+
+    #[Test]
     public function el_panel_de_riesgo_marca_las_cerradas_para_enlazar_a_proyectos_cerrados(): void
     {
         $user = $this->usuario(['gestion_financiera' => 'ver']);

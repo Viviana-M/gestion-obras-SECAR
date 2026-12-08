@@ -68,8 +68,13 @@ class DashboardInicioController extends Controller
             return false;
         };
 
-        // Agregado por proyecto del año analizado
-        $riesgoRaw = RegistroFinanciero::where('anio', $anio2)
+        // Agregado por proyecto ACUMULADO AL CORTE (no solo el año), igual que "Margen por proyecto":
+        // así el margen refleja toda la vida de la obra. Antes se tomaba solo $anio2 y una obra con
+        // facturación en años previos y costo este año salía como pérdida aunque en total gane.
+        $riesgoRaw = RegistroFinanciero::where(function ($q) use ($anio2, $mesCorte) {
+                $q->where('anio', '<', $anio2)
+                  ->orWhere(fn ($s) => $s->where('anio', $anio2)->where('mes', '<=', $mesCorte));
+            })
             ->whereIn('cuenta_mayor', ['Ingreso', 'Costos aplicados', 'Costos por aplicar'])
             ->selectRaw('codigo_proyecto, nombre_proyecto, cuenta_mayor, SUM(estado_er) as total')
             ->groupBy('codigo_proyecto', 'nombre_proyecto', 'cuenta_mayor')

@@ -132,7 +132,7 @@
 <div style="background:white;border-radius:10px;padding:16px;border:1px solid #E5E7EB;margin-top:1rem">
     <div style="margin-bottom:12px">
         <div style="font-size:14px;font-weight:600;color:#1B3F6E">Proyectos en riesgo · {{ $anio2 }}</div>
-        <div style="font-size:11px;color:#9CA3AF">Dónde mirar este año · tocá un proyecto para abrirlo (abiertas en Margen, cerradas en Proyectos cerrados)</div>
+        <div style="font-size:11px;color:#9CA3AF">Margen acumulado al corte (igual que Margen por proyecto) · tocá un proyecto para abrirlo (abiertas en Margen, cerradas en Proyectos cerrados)</div>
     </div>
 
     @php
