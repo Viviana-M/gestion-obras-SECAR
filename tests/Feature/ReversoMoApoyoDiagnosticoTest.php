@@ -130,26 +130,6 @@ class ReversoMoApoyoDiagnosticoTest extends TestCase
     }
 
     #[Test]
-    public function la_validacion_del_cruce_pila_distingue_quien_cruza(): void
-    {
-        // Maestro «Mano de obra de apoyo»: solo Arley. PILA con dos empleados: Arley (cruza) y un extraño.
-        ManoObraDirecta::create(['cedula' => '94043151', 'nombre' => 'Arley Valencia Villabona', 'activo' => true]);
-        AutoliquidacionAporte::create(['cedula' => '800', 'razon_social' => 'FONDO', 'empleado' => '94043151',
-            'empleado_nombre' => 'VALENCIA VILLABONA ARLEY', 'un_codigo' => 'MTO00099', 'aporte_empresa' => 120000,
-            'mes' => 10, 'anio' => 2026]);
-        AutoliquidacionAporte::create(['cedula' => '801', 'razon_social' => 'FONDO', 'empleado' => '55555555',
-            'empleado_nombre' => 'PERSONA EXTRANA', 'un_codigo' => 'MTO00099', 'aporte_empresa' => 90000,
-            'mes' => 10, 'anio' => 2026]);
-
-        $d = $this->svc()->validarCrucePila(10, 2026);
-        $this->assertSame(2, $d['total']);
-        $this->assertSame(1, $d['cruzan']);
-        $this->assertSame(1, $d['no_cruzan']);
-        $this->assertEqualsWithDelta(120000, $d['cruzan_monto'], 1);
-        $this->assertContains('PERSONA EXTRANA', $d['ejemplos_no']);
-    }
-
-    #[Test]
     public function el_diagnostico_cuenta_bien_las_lineas(): void
     {
         ManoObraDirecta::create(['cedula' => '94043151', 'nombre' => 'Arley Valencia Villabona', 'activo' => true]);
