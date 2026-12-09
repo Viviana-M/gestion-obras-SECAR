@@ -153,12 +153,12 @@
         <div style="border:1px solid #FDE68A;border-radius:10px;overflow:hidden">
             <div style="background:#FEF9C3;padding:10px 14px;border-bottom:1px solid #FDE68A">
                 <div style="display:flex;justify-content:space-between;align-items:center">
-                    <span style="font-size:12px;font-weight:600;color:#854D0E">Sin ingreso · costo reconocido + por reconocer</span>
+                    <span style="font-size:12px;font-weight:600;color:#854D0E">Sin ingreso · costo reconocido + inventario en tránsito</span>
                     <span style="font-size:11px;color:#854D0E">{{ $sinIngresoCount }} obras</span>
                 </div>
                 <div style="font-size:11px;color:#9CA3AF;margin-top:2px">
                     Pendiente de facturar: <strong style="color:#B45309">${{ number_format($sinIngresoTotal, 0, ',', '.') }}</strong>
-                    (costo reconocido + por reconocer / inventario en tránsito) · pueden tener ingreso en otros meses
+                    (costo reconocido + inventario en tránsito) · pueden tener ingreso en otros meses
                 </div>
             </div>
             <div style="max-height:320px;overflow:auto;padding:10px 12px;display:flex;flex-direction:column;gap:8px">
@@ -181,7 +181,7 @@
                     <div style="margin-top:7px;height:5px;background:#FEF3C7;border-radius:3px;overflow:hidden"><div style="height:100%;width:{{ $sev }}%;background:#F59E0B"></div></div>
                     <div style="font-size:10px;color:#9CA3AF;margin-top:5px;display:flex;gap:10px;flex-wrap:wrap">
                         <span>Reconocido (cta 6): <b style="color:#6B7280">${{ number_format($p['reconocido'], 0, ',', '.') }}</b></span>
-                        <span>Por reconocer (1420): <b style="color:#6B7280">${{ number_format($p['por_reconocer'], 0, ',', '.') }}</b></span>
+                        <span>Inventario en tránsito (1420): <b style="color:#6B7280">${{ number_format($p['por_reconocer'], 0, ',', '.') }}</b></span>
                     </div>
                 </a>
                 @empty
