@@ -55,12 +55,6 @@ class DistribucionCostosController extends Controller
         // presentación: la trazabilidad (versiones, guardado_por, enviado_por, fechas) no se toca.
         $dists = Distribucion::orderByDesc('version')->orderByDesc('created_at')->get();
 
-        $totales = AplicacionCosto::selectRaw('distribucion_id,
-                SUM(CASE WHEN es_provision = 0 THEN monto_aplicar ELSE 0 END) as aplicado,
-                SUM(CASE WHEN es_provision = 1 THEN monto_aplicar ELSE 0 END) as provision,
-                COUNT(DISTINCT codigo_proyecto) as obras')
-            ->groupBy('distribucion_id')->get()->keyBy('distribucion_id');
-
         $usuarios = User::pluck('name', 'id');
 
         $finales = DistribucionVersion::whereIn('evento', ['enviado', 'reenviado'])
@@ -84,14 +78,16 @@ class DistribucionCostosController extends Controller
             // el trabajo de versiones anteriores no quede oculto detrás del vigente. Usa los totales ya
             // cargados (sin consultas pesadas por versión); provisión/MO son del período, no por versión.
             if ($tipo === 'obras') {
-                $th = $totales[$d->id] ?? null;
+                // Mismo criterio contabilizable (solo cerradas/parciales) que el vigente, para que el
+                // aviso de "incompleto" compare peras con peras.
+                $ch = $this->distribuidoContabilizable($d);
                 $grupos[$k]['historial'][] = [
                     'id' => $d->id, 'version' => (int) $d->version, 'estado' => $d->estado,
                     'reemplazada' => (bool) $d->reemplazada,
                     'usuario' => $usuarios[$d->guardado_por] ?? '—',
                     'guardado_at' => $d->updated_at,
-                    'obras' => (int) ($th->obras ?? 0),
-                    'total' => (float) ($th->aplicado ?? 0),
+                    'obras' => $ch['obras'],
+                    'total' => $ch['aplicado'],
                     'version_final_id' => $finales[$d->id]->id ?? null,
                 ];
             }
@@ -109,18 +105,18 @@ class DistribucionCostosController extends Controller
                     'guardado_at' => $d->updated_at, 'guardado_por' => $usuarios[$d->guardado_por] ?? '—',
                 ];
             } else {
-                $t = $totales[$d->id] ?? null;
-                // Provisión y MO desde su fuente real (no desde el flag obsoleto es_provision de
-                // AplicacionCosto). Así el total grande = aplicado + MO + provisión cuadra con el Excel.
-                $aplicado  = (float) ($t->aplicado ?? 0); // propio + bolsa (AplicacionCosto)
-                $provision = $this->provisionDistribuidaPorDepartamento((int) $d->mes, (int) $d->anio, $d->departamento);
-                $mo        = (float) array_sum($this->manoObraDistribuidaPorObra((int) $d->mes, (int) $d->anio, $d->departamento));
+                // Total distribuido que EN EFECTO se lleva al plano: solo cerradas/parciales (las abiertas
+                // no se contabilizan). Mismo criterio que el resumen y el panel.
+                $c = $this->distribuidoContabilizable($d);
+                $aplicado  = $c['aplicado']; // inventario + otros costos (contabilizable)
+                $provision = $c['provision'];
+                $mo        = $c['mo'];
                 $grupos[$k]['obras'] = [
                     'id' => $d->id, 'version' => $d->version, 'estado' => $d->estado,
                     'habilitada' => $d->edicion_habilitada,
                     'aplicado' => $aplicado, 'provision' => $provision, 'mo' => $mo,
-                    'total' => $aplicado + $mo + $provision, // total distribuido (incluye provisión y MO)
-                    'obras' => (int) ($t->obras ?? 0),
+                    'total' => $c['total'], // total distribuido (incluye provisión y MO), solo contabilizable
+                    'obras' => $c['obras'],
                     'guardado_at' => $d->updated_at, 'guardado_por' => $usuarios[$d->guardado_por] ?? '—',
                     'enviado_at' => $d->enviado_at, 'version_final_id' => $finales[$d->id]->id ?? null,
                 ];
@@ -159,6 +155,48 @@ class DistribucionCostosController extends Controller
         })->sortByDesc('orden')->values();
 
         return view('operativo.distribucion-consultas', ['filas' => $filas]);
+    }
+
+    /**
+     * Total DISTRIBUIDO que en efecto se lleva al plano de una distribución: solo obras cerradas/parciales
+     * (las abiertas no se contabilizan). Devuelve aplicado (inventario+otros costos), MO, provisión, total
+     * y el número de obras que cuentan. Es el mismo criterio del resumen y del panel "Estado del cierre".
+     */
+    private function distribuidoContabilizable(Distribucion $d): array
+    {
+        $mes = (int) $d->mes; $anio = (int) $d->anio; $dep = (string) $d->departamento;
+
+        $cerradasPC    = ProyectoCerrado::pluck('codigo_proyecto')->flip();
+        $estadoManualR = ObraEstado::pluck('estado', 'codigo_proyecto');
+        $ingresoMes    = $this->sumaMes('Ingreso', $anio, $mes);
+        $cont = function ($cod) use ($cerradasPC, $estadoManualR, $ingresoMes): bool {
+            if (isset($cerradasPC[$cod])) return true;
+            $e = $estadoManualR[$cod] ?? null;
+            if ($e !== null) return in_array((string) $e, ['parcial', 'cerrada', 'cerrada_total', 'cerrada_parcial'], true);
+            return abs((float) ($ingresoMes[$cod] ?? 0)) >= 0.5;
+        };
+
+        $aplicado = 0.0; $obras = [];
+        foreach (AplicacionCosto::where('distribucion_id', $d->id)->where('es_provision', false)
+                    ->where('monto_aplicar', '>', 0)
+                    ->selectRaw('codigo_proyecto, SUM(monto_aplicar) as m')->groupBy('codigo_proyecto')->get() as $r) {
+            if ($cont((string) $r->codigo_proyecto)) { $aplicado += (float) $r->m; $obras[(string) $r->codigo_proyecto] = true; }
+        }
+
+        $mo = 0.0;
+        foreach ($this->manoObraDistribuidaPorObra($mes, $anio, $dep) as $cod => $m) {
+            if ($cont((string) $cod)) $mo += (float) $m;
+        }
+
+        $prov = (float) \App\Models\Provision::activasEn($mes, $anio)->get()
+            ->filter(fn ($p) => \App\Models\User::departamentoDeCodigo((string) $p->codigo_proyecto) === $dep
+                && $cont((string) $p->codigo_proyecto))
+            ->sum('monto');
+
+        return [
+            'aplicado' => round($aplicado, 2), 'mo' => round($mo, 2), 'provision' => round($prov, 2),
+            'obras' => count($obras), 'total' => round($aplicado + $mo + $prov, 2),
+        ];
     }
 
     /**

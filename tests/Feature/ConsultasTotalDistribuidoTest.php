@@ -36,6 +36,9 @@ class ConsultasTotalDistribuidoTest extends TestCase
             'version' => 1, 'estado' => 'borrador', 'edicion_habilitada' => false, 'reemplazada' => false,
         ]);
 
+        // C-700 distribuida → va PARCIAL (así se contabiliza en el total que se lleva al plano).
+        \App\Models\ObraEstado::create(['codigo_proyecto' => 'C-700', 'estado' => 'parcial']);
+
         // Aplicado = propio (600) + bolsa (400) = 1000 (AplicacionCosto, es_provision = 0).
         $base = ['distribucion_id' => $dist->id, 'mes' => 7, 'anio' => 2026, 'codigo_proyecto' => 'C-700',
             'cuenta_14' => '14200105', 'cuenta_61' => '61300105', 'categoria' => 'MAT', 'nombre' => 'c',

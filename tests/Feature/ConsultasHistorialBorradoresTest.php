@@ -34,6 +34,8 @@ class ConsultasHistorialBorradoresTest extends TestCase
 
     private function aplicar(Distribucion $d, string $cod, float $monto, int $uid): void
     {
+        // Obra distribuida → va PARCIAL (así se contabiliza; una abierta no contaría en el total).
+        \App\Models\ObraEstado::updateOrCreate(['codigo_proyecto' => $cod], ['estado' => 'parcial']);
         AplicacionCosto::create(['distribucion_id' => $d->id, 'mes' => 10, 'anio' => 2026,
             'codigo_proyecto' => $cod, 'cuenta_14' => '14200105', 'cuenta_61' => '61300105',
             'categoria' => 'MAT', 'nombre' => 'c', 'monto_aplicar' => $monto, 'es_provision' => false,
