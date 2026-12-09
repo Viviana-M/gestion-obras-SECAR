@@ -67,9 +67,13 @@ class AutoliquidacionController extends Controller
         $numPersonas = $personas->count();
         $promedio    = $numPersonas ? $total / $numPersonas : 0.0;
 
+        // Validación del cruce PILA ↔ «Mano de obra de apoyo»: cuántos empleados de la planilla
+        // cruzan con el maestro de personal de apoyo (así la seguridad social se atribuye bien).
+        $crucePila = (new \App\Services\RedistribucionMoEspecialService())->validarCrucePila($mes, $anio);
+
         return view('contable.autoliquidacion', compact(
             'periodos', 'mes', 'anio', 'un', 'tab', 'resumen', 'porUN', 'porConcepto',
-            'unidades', 'personas', 'total', 'numPersonas', 'promedio'
+            'unidades', 'personas', 'total', 'numPersonas', 'promedio', 'crucePila'
         ));
     }
 

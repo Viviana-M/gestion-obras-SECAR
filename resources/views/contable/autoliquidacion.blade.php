@@ -75,6 +75,43 @@
 </div>
 @endif
 
+{{-- Validación del cruce PILA ↔ «Mano de obra de apoyo»: confirma que los empleados de la planilla
+     están en el maestro de personal de apoyo, para que su seguridad social se atribuya bien. --}}
+@if(isset($crucePila))
+@php
+    $cp = $crucePila;
+    $okTodos  = $cp['total'] > 0 && $cp['no_cruzan'] === 0;
+    $borde    = $cp['total'] === 0 ? '#9CA3AF' : ($okTodos ? '#16A34A' : '#D97706');
+    $icono    = $cp['total'] === 0 ? '🔎' : ($okTodos ? '✅' : '⚠️');
+    $mesNom   = $nombresMes[$mes] ?? $mes;
+    $fragNo   = $cp['no_cruzan'] > 0
+        ? ' · <b style="color:#B45309">'.$cp['no_cruzan'].' NO cruzan</b> ($'.number_format($cp['no_cruzan_monto'],0,',','.').')'
+        : '';
+    $restoNo  = $cp['no_cruzan'] - count($cp['ejemplos_no']);
+    $textoResto = $restoNo > 0 ? ' … y '.$restoNo.' más' : '';
+@endphp
+<div class="card" style="padding:14px 16px;margin-bottom:1.25rem;border-left:4px solid {{ $borde }}">
+    <h2 style="font-size:14px;font-weight:700;color:#1B3F6E;margin:0 0 6px">{{ $icono }} Cruce PILA ↔ «Mano de obra de apoyo»</h2>
+    @if($cp['total'] === 0)
+        <p style="font-size:12.5px;color:#6B7280;margin:0">No hay aportes cargados en la PILA de este período para validar.</p>
+    @else
+        <p style="font-size:12.5px;color:#374151;margin:0 0 6px">
+            De <b>{{ $cp['total'] }}</b> empleado(s) en la PILA de {{ $mesNom }} {{ $anio }}:
+            <b style="color:#16A34A">{{ $cp['cruzan'] }} cruzan</b> (${{ number_format($cp['cruzan_monto'],0,',','.') }}){!! $fragNo !!}
+            con el maestro de personal de apoyo ({{ $cp['maestro'] }} persona(s)).
+        </p>
+        @if($cp['no_cruzan'] > 0)
+            <p style="font-size:12px;color:#92400E;background:#FFFBEB;border:1px solid #FDE68A;border-radius:8px;padding:8px 10px;margin:0">
+                No cruzan (ej.): {{ implode('; ', $cp['ejemplos_no']) }}{{ $textoResto }}.
+                <br>Si alguno es personal de apoyo, agrégalo en <a href="{{ route('contable.mano-obra-apoyo.index') }}" style="color:#B45309;font-weight:600">Mano de obra de apoyo</a>. Los demás son terceros/fondos o mano de obra directa y está bien que no crucen.
+            </p>
+        @else
+            <p style="font-size:12px;color:#15803D;margin:0">Todos los empleados de la PILA cruzan con el maestro de apoyo. 👍</p>
+        @endif
+    @endif
+</div>
+@endif
+
 {{-- Plano de reclasificación 14→61 de MO Apoyo (usa esta autoliquidación para atribuir la SS) --}}
 <div class="card" style="padding:16px;margin-bottom:1.25rem">
     <h2 style="font-size:14px;font-weight:700;color:#1B3F6E;margin-bottom:4px">Plano MO apoyo administrativo y operativo (14 → 61)</h2>

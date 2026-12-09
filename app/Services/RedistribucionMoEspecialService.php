@@ -245,6 +245,43 @@ class RedistribucionMoEspecialService
     }
 
     /**
+     * Valida el cruce de la PILA (autoliquidación) del período contra el maestro «Mano de obra de apoyo»:
+     * de los empleados que trae la planilla, cuántos cruzan (por cédula o nombre) y cuántos no, con su
+     * aporte de empresa. Sirve para confirmar que la seguridad social de la PILA se va a atribuir bien.
+     *
+     * @return array{maestro:int,total:int,cruzan:int,cruzan_monto:float,no_cruzan:int,no_cruzan_monto:float,ejemplos_no:array,ejemplos_si:array}
+     */
+    public function validarCrucePila(int $mes, int $anio): array
+    {
+        $maestro = ManoObraDirecta::where('activo', true)->get();
+        [$porCed, $porNom] = $this->indicesMaestro($maestro);
+
+        $rows = AutoliquidacionAporte::where('mes', $mes)->where('anio', $anio)
+            ->selectRaw('empleado, empleado_nombre, SUM(aporte_empresa) as monto')
+            ->groupBy('empleado', 'empleado_nombre')
+            ->havingRaw('SUM(aporte_empresa) > 0.005')
+            ->get();
+
+        $d = [
+            'maestro' => $maestro->count(), 'total' => $rows->count(),
+            'cruzan' => 0, 'cruzan_monto' => 0.0, 'no_cruzan' => 0, 'no_cruzan_monto' => 0.0,
+            'ejemplos_no' => [], 'ejemplos_si' => [],
+        ];
+        foreach ($rows as $r) {
+            $monto = (float) $r->monto;
+            $nom = trim((string) $r->empleado_nombre) ?: trim((string) $r->empleado);
+            if ($this->cruzar($r->empleado, $r->empleado_nombre, $porCed, $porNom) !== null) {
+                $d['cruzan']++; $d['cruzan_monto'] += $monto;
+                if (count($d['ejemplos_si']) < 6) $d['ejemplos_si'][] = $nom;
+            } else {
+                $d['no_cruzan']++; $d['no_cruzan_monto'] += $monto;
+                if (count($d['ejemplos_no']) < 10) $d['ejemplos_no'][] = $nom;
+            }
+        }
+        return $d;
+    }
+
+    /**
      * Parafiscales / seguridad social por persona y CONCEPTO PILA (aporte_empresa de la
      * autoliquidación), para desglosar la mano de obra del personal (Pensión, Caja, ARL, Salud…).
      * El empleado se cruza contra el maestro por cédula o nombre.
