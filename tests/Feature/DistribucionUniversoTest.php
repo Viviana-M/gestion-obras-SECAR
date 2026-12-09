@@ -132,11 +132,12 @@ class DistribucionUniversoTest extends TestCase
             'nombre' => 'Trabajo', 'monto_aplicar' => 5000, 'es_provision' => false,
         ]);
 
-        // Base/nueva (sin retomar el borrador): la cerrada NO aparece.
+        // Base/nueva (sin retomar el borrador): al estar DISTRIBUIDA este mes (tiene AplicacionCosto del
+        // mes), la cerrada igual aparece para poder totalizar.
         $base = $this->actingAs($op)
             ->get('/operativo/distribucion?mes=7&anio=2026&departamento=mantenimiento&nuevo=1')
             ->assertOk()->getContent();
-        $this->assertStringNotContainsString('id="card-C0080"', $base);
+        $this->assertStringContainsString('id="card-C0080"', $base);
 
         // Dentro de ESE borrador: la cerrada SÍ aparece (trazabilidad de lo distribuido).
         $enBorr = $this->actingAs($op)
@@ -163,6 +164,32 @@ class DistribucionUniversoTest extends TestCase
             ->assertOk()->getContent();
 
         $this->assertStringContainsString('id="card-GM000048"', $html);
+    }
+
+    #[Test]
+    public function una_cerrada_distribuida_este_mes_aparece_para_totalizar(): void
+    {
+        // Cerrada (sin fecha de cierre de este mes) pero DISTRIBUIDA este mes (tiene AplicacionCosto del
+        // mes): su saldo de 1420 se repartió, así que debe verse para totalizar aunque su neto sea 0.
+        $op = $this->operador();
+        ProyectoCerrado::create(['codigo_proyecto' => 'GM000062', 'tipo_cierre' => 'total', 'user_id' => $op->id]);
+        $this->rf('C0001', 'Costos por aplicar', -100, '14200105'); // ancla
+        $dist = Distribucion::create([
+            'mes' => 7, 'anio' => 2026, 'departamento' => 'mantenimiento', 'tipo' => 'obras',
+            'version' => 1, 'estado' => 'borrador', 'edicion_habilitada' => false,
+        ]);
+        AplicacionCosto::create([
+            'distribucion_id' => $dist->id, 'mes' => 7, 'anio' => 2026, 'codigo_proyecto' => 'GM000062',
+            'cuenta_14' => '14200105', 'cuenta_61' => '61350105', 'categoria' => 'OTROS COSTO',
+            'nombre' => 'Distribuido', 'monto_aplicar' => 300000, 'es_provision' => false,
+        ]);
+
+        // nuevo=1 = sin retomar ese borrador; igual aparece por estar DISTRIBUIDA este mes.
+        $html = $this->actingAs($this->admin())
+            ->get('/operativo/distribucion?mes=7&anio=2026&nuevo=1')
+            ->assertOk()->getContent();
+
+        $this->assertStringContainsString('id="card-GM000062"', $html);
     }
 
     #[Test]
