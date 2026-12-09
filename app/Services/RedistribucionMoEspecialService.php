@@ -684,6 +684,31 @@ class RedistribucionMoEspecialService
      * Mensaje que explica POR QUÉ el reverso salió vacío en el período, a partir del diagnóstico.
      * Pensado para mostrarlo al usuario en lugar del genérico "No hay mano de obra…".
      */
+    /**
+     * Severidad del motivo por el que el reverso salió vacío, para pintar el flash en la vista.
+     * 'error' (rojo) = hay algo que corregir: falta el maestro de apoyo, o el salario quedó grabado
+     * con un período distinto a su fecha. 'aviso' (azul, informativo) = situación NORMAL y esperada:
+     * no hay salario pendiente por reversar (el cierre ya lo trajo cruzado) o ya se aplicó. En ese
+     * caso NO aplicar es lo correcto —aplicar duplicaría un reverso que no debe existir—, así que no
+     * es un fallo y no debe asustar con un error rojo.
+     */
+    public function nivelReversoVacio(int $mes, int $anio): string
+    {
+        $d = $this->diagnostico($mes, $anio);
+
+        // Únicos casos accionables (el usuario debe corregir algo) → rojo.
+        if ($d['maestro'] === 0) {
+            return 'error';
+        }
+        if ($d['pend_cruza'] === 0 && $d['pend_fecha'] > 0) {
+            return 'error';
+        }
+
+        // El resto (saldo a favor, pendiente solo en otros meses, PILA cargada sin pendiente este
+        // mes, o simplemente nada que reversar / ya aplicado) es informativo: el sistema actuó bien.
+        return 'aviso';
+    }
+
     public function razonReversoVacio(int $mes, int $anio): string
     {
         $d   = $this->diagnostico($mes, $anio);
