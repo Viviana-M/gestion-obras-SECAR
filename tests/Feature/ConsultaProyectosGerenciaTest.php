@@ -668,4 +668,56 @@ class ConsultaProyectosGerenciaTest extends TestCase
             ->post(route('financiero.proyectos.importar-responsables'), ['archivo' => $archivo])
             ->assertForbidden();
     }
+
+    #[Test]
+    public function separa_el_margen_del_mes_y_el_acumulado(): void
+    {
+        $this->homolog('14200105', 'EQU-MAT-SUM');
+        // C-700: mes 6 → ingreso 600k, costo 200k; mes 7 → ingreso 400k, costo 100k.
+        $this->ingreso('C-700', 600000, 6, 2026);
+        $this->costo('C-700', '14200105', 200000, 6, 2026);
+        $this->ingreso('C-700', 400000, 7, 2026);
+        $this->costo('C-700', '14200105', 100000, 7, 2026);
+        $this->saldo14('C-700', -100000, 6, 2026); // saldo por distribuir → aparece como abierta
+        FichaProyecto::create(['codigo_proyecto' => 'C-700', 'nombre_obra' => 'Obra', 'cliente' => 'X']);
+
+        $o = collect($this->actingAs($this->gerente())
+            ->get(route('financiero.proyectos', ['mes' => 7, 'anio' => 2026]))->viewData('obras'))
+            ->firstWhere('codigo', 'C-700');
+
+        $this->assertNotNull($o);
+        // Acumulado al corte (meses 6 y 7 juntos).
+        $this->assertEqualsWithDelta(1000000, $o['ingreso'], 1);
+        $this->assertEqualsWithDelta(300000, $o['total_costo'], 1);
+        $this->assertEqualsWithDelta(700000, $o['mc'], 1);
+        // Solo el mes 7.
+        $this->assertEqualsWithDelta(400000, $o['ingreso_mes'], 1);
+        $this->assertEqualsWithDelta(100000, $o['total_costo_mes'], 1);
+        $this->assertEqualsWithDelta(300000, $o['mc_mes'], 1);
+        $this->assertSame(75.0, $o['mc_pct_mes']); // 300k / 400k
+    }
+
+    #[Test]
+    public function el_excel_incluye_las_columnas_del_mes(): void
+    {
+        $this->homolog('14200105', 'EQU-MAT-SUM');
+        $this->ingreso('C-700', 600000, 6, 2026);
+        $this->ingreso('C-700', 400000, 7, 2026);
+        $this->costo('C-700', '14200105', 100000, 7, 2026);
+        $this->saldo14('C-700', -100000, 6, 2026);
+        FichaProyecto::create(['codigo_proyecto' => 'C-700', 'nombre_obra' => 'Obra', 'cliente' => 'X']);
+
+        Excel::fake();
+        $this->actingAs($this->gerente())
+            ->get(route('financiero.proyectos.excel', ['mes' => 7, 'anio' => 2026]))
+            ->assertOk();
+
+        Excel::assertDownloaded('Proyectos_gerencia_todos_202607.xlsx', function ($export) {
+            $head = $export->array()[0];
+            $this->assertContains('Ingreso (mes)', $head);
+            $this->assertContains('Margen (mes)', $head);
+            $this->assertContains('MC % (mes)', $head);
+            return true;
+        });
+    }
 }

@@ -102,19 +102,25 @@ class ConsultaProyectosController extends Controller
         if ($sel) {
             $set = array_flip($sel);
             $d['obras'] = array_values(array_filter($d['obras'], fn ($o) => isset($set[(string) $o['codigo']])));
-            $t = ['ingreso' => 0.0, 'cat' => array_fill_keys(self::CATS, 0.0), 'total_costo' => 0.0, 'mc' => 0.0];
+            $t = ['ingreso' => 0.0, 'cat' => array_fill_keys(self::CATS, 0.0), 'total_costo' => 0.0, 'mc' => 0.0,
+                  'ingreso_mes' => 0.0, 'total_costo_mes' => 0.0, 'mc_mes' => 0.0];
             foreach ($d['obras'] as $o) {
                 $t['ingreso'] += $o['ingreso']; $t['total_costo'] += $o['total_costo']; $t['mc'] += $o['mc'];
                 foreach (self::CATS as $ck) $t['cat'][$ck] += $o['cat'][$ck] ?? 0;
+                $t['ingreso_mes'] += $o['ingreso_mes'] ?? 0; $t['total_costo_mes'] += $o['total_costo_mes'] ?? 0;
+                $t['mc_mes'] += $o['mc_mes'] ?? 0;
             }
-            $t['mc_pct'] = abs($t['ingreso']) > 0.5 ? round($t['mc'] / $t['ingreso'] * 100, 1) : null;
+            $t['mc_pct']     = abs($t['ingreso']) > 0.5 ? round($t['mc'] / $t['ingreso'] * 100, 1) : null;
+            $t['mc_pct_mes'] = abs($t['ingreso_mes']) > 0.5 ? round($t['mc_mes'] / $t['ingreso_mes'] * 100, 1) : null;
             $d['totales'] = $t;
         }
 
         $labels = DistribucionService::CATEGORIAS;
         $head = ['Código', 'Obra', 'Cliente', 'Responsable', 'Tipo', 'Ingreso'];
         foreach (self::CATS as $ck) $head[] = $labels[$ck];
-        $head = array_merge($head, ['Total costo', 'Margen contribución', 'MC %', 'Ofertado %']);
+        $head = array_merge($head, ['Total costo', 'Margen contribución', 'MC %', 'Ofertado %',
+            // Columnas del MES (cómo va el mes, aparte del acumulado al corte).
+            'Ingreso (mes)', 'Total costo (mes)', 'Margen (mes)', 'MC % (mes)']);
         $filas = [$head];
 
         $fmtPct = fn ($v) => $v === null ? '—' : number_format($v, 1, ',', '.').'%';
@@ -126,12 +132,19 @@ class ConsultaProyectosController extends Controller
             $fila[] = round($o['mc']);
             $fila[] = $fmtPct($o['mc_pct']);
             $fila[] = $fmtPct($o['ofertado']);
+            // Mes
+            $fila[] = round($o['ingreso_mes'] ?? 0);
+            $fila[] = round($o['total_costo_mes'] ?? 0);
+            $fila[] = round($o['mc_mes'] ?? 0);
+            $fila[] = $fmtPct($o['mc_pct_mes'] ?? null);
             $filas[] = $fila;
         }
         $t = $d['totales'];
         $filaT = ['TOTAL', '', '', '', '', round($t['ingreso'])];
         foreach (self::CATS as $ck) $filaT[] = round($t['cat'][$ck] ?? 0);
-        $filaT = array_merge($filaT, [round($t['total_costo']), round($t['mc']), $fmtPct($t['mc_pct']), '']);
+        $filaT = array_merge($filaT, [round($t['total_costo']), round($t['mc']), $fmtPct($t['mc_pct']), '',
+            round($t['ingreso_mes'] ?? 0), round($t['total_costo_mes'] ?? 0), round($t['mc_mes'] ?? 0),
+            $fmtPct($t['mc_pct_mes'] ?? null)]);
         $filas[] = $filaT;
 
         $depTag = $request->get('departamento') ?: 'todos';
@@ -267,6 +280,9 @@ class ConsultaProyectosController extends Controller
         // Esquema P&L (ingreso/costos) ACUMULADO al corte: el margen real de cada obra a la fecha
         // elegida (el corte por mes solo distorsiona, porque los costos llegan desfasados del ingreso).
         $esquema = $this->svc->esquemaPorObra($anio, $mes);
+        // Esquema P&L SOLO DEL MES: lo que entró de ingreso/costo en ese mes, para que el financiero vea
+        // cómo va el mes aparte del acumulado de la obra.
+        $esquemaMes = $this->svc->esquemaPorObra($anio, $mes, true);
         $vacio   = ['ingreso' => 0.0, 'cat' => array_fill_keys(self::CATS, 0.0), 'total_costo' => 0.0, 'mc' => 0.0, 'mc_pct' => null];
 
         // Búsqueda puntual (q de ≥3 caracteres): en Margen, incluir también las obras que coincidan
@@ -298,6 +314,8 @@ class ConsultaProyectosController extends Controller
         // M.O. fija (supervisores) distribuida por Operaciones (ManoObraAsignacion), acumulada al corte:
         // el valor que se envió para registrar en el plano. Reemplaza a la MO de la 61 cuando exista.
         $moSup = $this->svc->moSupervisoresPorObra($anio, $mes, $codigos);
+        // La misma MO fija, pero SOLO del mes (para el margen del mes).
+        $moSupMes = $this->svc->moSupervisoresPorObra($anio, $mes, $codigos, true);
 
         // Fecha de INICIO del proyecto = primer movimiento registrado (MIN fecha_docto). Si no hay
         // fecha de documento, se cae al primer período con movimiento (mes/año).
@@ -319,21 +337,27 @@ class ConsultaProyectosController extends Controller
         $responsables = $fichas->pluck('responsable_obra')->map(fn ($r) => trim((string) $r))
             ->filter()->unique()->sort()->values()->all();
 
-        $obras = [];
-        $tot = ['ingreso' => 0.0, 'cat' => array_fill_keys(self::CATS, 0.0), 'total_costo' => 0.0, 'mc' => 0.0];
-
-        foreach ($codigos as $cod) {
-            $pnl = $esquema[$cod] ?? $vacio;
-
-            // M.O. fija (supervisores): si Operaciones distribuyó MO para esta obra, ESE valor reemplaza
-            // lo de la cuenta 61 (es justo lo que el plano postea; así no se duplica al aplicarlo). Si no
-            // hay MO distribuida, se deja lo que ya trae BIABLE (la 61). Recalcula total y margen.
-            if (($moSup[$cod] ?? 0) > 0.5) {
-                $pnl['cat']['MOFIJAOPER'] = (float) $moSup[$cod];
+        // M.O. fija (supervisores): si Operaciones distribuyó MO para esta obra, ESE valor reemplaza lo de
+        // la cuenta 61 (es justo lo que el plano postea; así no se duplica al aplicarlo). Si no hay MO
+        // distribuida, se deja lo que ya trae BIABLE (la 61). Recalcula total y margen. Se usa igual para
+        // el acumulado y para el mes.
+        $aplicarMo = function (array $pnl, float $mo): array {
+            if ($mo > 0.5) {
+                $pnl['cat']['MOFIJAOPER'] = $mo;
                 $pnl['total_costo'] = array_sum($pnl['cat']);
                 $pnl['mc']     = $pnl['ingreso'] - $pnl['total_costo'];
                 $pnl['mc_pct'] = abs($pnl['ingreso']) > 0.5 ? round($pnl['mc'] / $pnl['ingreso'] * 100, 1) : null;
             }
+            return $pnl;
+        };
+
+        $obras = [];
+        $tot = ['ingreso' => 0.0, 'cat' => array_fill_keys(self::CATS, 0.0), 'total_costo' => 0.0, 'mc' => 0.0,
+                'ingreso_mes' => 0.0, 'cat_mes' => array_fill_keys(self::CATS, 0.0), 'total_costo_mes' => 0.0, 'mc_mes' => 0.0];
+
+        foreach ($codigos as $cod) {
+            $pnl    = $aplicarMo($esquema[$cod] ?? $vacio, (float) ($moSup[$cod] ?? 0));       // acumulado al corte
+            $pnlMes = $aplicarMo($esquemaMes[$cod] ?? $vacio, (float) ($moSupMes[$cod] ?? 0)); // solo el mes
 
             // Excluir overhead/administrativos (no son obras): códigos que empiezan con AD/COM/VDT/LOG.
             $codU = strtoupper(trim((string) $cod));
@@ -382,6 +406,12 @@ class ConsultaProyectosController extends Controller
                 'total_costo'  => $pnl['total_costo'],
                 'mc'           => $pnl['mc'],
                 'mc_pct'       => $pnl['mc_pct'],
+                // Mismo esquema, pero solo del mes (cómo va el mes aparte del acumulado).
+                'ingreso_mes'     => $pnlMes['ingreso'],
+                'cat_mes'         => $pnlMes['cat'],
+                'total_costo_mes' => $pnlMes['total_costo'],
+                'mc_mes'          => $pnlMes['mc'],
+                'mc_pct_mes'      => $pnlMes['mc_pct'],
                 'ofertado'     => $ficha && $ficha->margen_ofertado !== null ? (float) $ficha->margen_ofertado : null,
             ];
 
@@ -389,12 +419,17 @@ class ConsultaProyectosController extends Controller
             $tot['total_costo'] += $pnl['total_costo'];
             $tot['mc']          += $pnl['mc'];
             foreach (self::CATS as $ck) $tot['cat'][$ck] += $pnl['cat'][$ck] ?? 0;
+            $tot['ingreso_mes']     += $pnlMes['ingreso'];
+            $tot['total_costo_mes'] += $pnlMes['total_costo'];
+            $tot['mc_mes']          += $pnlMes['mc'];
+            foreach (self::CATS as $ck) $tot['cat_mes'][$ck] += $pnlMes['cat'][$ck] ?? 0;
         }
 
         // Orden por Código de Proyecto (ascendente).
         usort($obras, fn ($a, $b) => strcmp((string) $a['codigo'], (string) $b['codigo']));
 
-        $tot['mc_pct'] = abs($tot['ingreso']) > 0.5 ? round($tot['mc'] / $tot['ingreso'] * 100, 1) : null;
+        $tot['mc_pct']     = abs($tot['ingreso']) > 0.5 ? round($tot['mc'] / $tot['ingreso'] * 100, 1) : null;
+        $tot['mc_pct_mes'] = abs($tot['ingreso_mes']) > 0.5 ? round($tot['mc_mes'] / $tot['ingreso_mes'] * 100, 1) : null;
 
         return ['obras' => $obras, 'totales' => $tot, 'responsables' => $responsables];
     }

@@ -933,7 +933,11 @@ class DistribucionService
      *
      * @return array<string, array{ingreso:float,cat:array<string,float>,total_costo:float,mc:float,mc_pct:?float}>
      */
-    public function esquemaPorObra(int $anio, int $mes): array
+    /**
+     * @param bool $soloMes  false (por defecto) = ACUMULADO al corte (todo lo ≤ mes/año); true = solo
+     *                       el movimiento de ESE mes/año (para ver cómo va el mes aparte del acumulado).
+     */
+    public function esquemaPorObra(int $anio, int $mes, bool $soloMes = false): array
     {
         $periodoContable = Homologacion::periodo($anio, $mes);
         $mapa14 = Homologacion::vigentesEn($periodoContable)
@@ -945,10 +949,14 @@ class DistribucionService
             return preg_match('/(\d{6,})\s*$/', trim((string) $desc), $m) ? $m[1] : null;
         };
 
-        $corte = function ($q) use ($anio, $mes) {
-            $q->where('anio', '<', $anio)
-              ->orWhere(fn ($s) => $s->where('anio', $anio)->where('mes', '<=', $mes));
-        };
+        $corte = $soloMes
+            ? function ($q) use ($anio, $mes) {
+                $q->where('anio', $anio)->where('mes', $mes);
+            }
+            : function ($q) use ($anio, $mes) {
+                $q->where('anio', '<', $anio)
+                  ->orWhere(fn ($s) => $s->where('anio', $anio)->where('mes', '<=', $mes));
+            };
 
         // Ingreso acumulado (cuenta 41) por obra.
         $ingreso = RegistroFinanciero::where('cuenta_mayor', 'Ingreso')->where($corte)
@@ -1000,7 +1008,7 @@ class DistribucionService
      * @param array<int,string>|null $codigos Obras a incluir; null = todas.
      * @return array<string,float> obra_destino => monto distribuido
      */
-    public function moSupervisoresPorObra(int $anio, int $mes, ?array $codigos = null): array
+    public function moSupervisoresPorObra(int $anio, int $mes, ?array $codigos = null, bool $soloMes = false): array
     {
         $moUns = UnBolsa::where('activo', true)->pluck('codigo')->all();
         if (empty($moUns)) {
@@ -1008,10 +1016,12 @@ class DistribucionService
         }
 
         $q = ManoObraAsignacion::whereIn('bolsa_un', $moUns)
-            ->where(function ($x) use ($anio, $mes) {
-                $x->where('anio', '<', $anio)
-                  ->orWhere(fn ($s) => $s->where('anio', $anio)->where('mes', '<=', $mes));
-            });
+            ->when($soloMes,
+                fn ($x) => $x->where('anio', $anio)->where('mes', $mes),
+                fn ($x) => $x->where(function ($s) use ($anio, $mes) {
+                    $s->where('anio', '<', $anio)
+                      ->orWhere(fn ($t) => $t->where('anio', $anio)->where('mes', '<=', $mes));
+                }));
         if ($codigos !== null) {
             $q->whereIn('obra_destino', $codigos);
         }

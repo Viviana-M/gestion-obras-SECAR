@@ -39,7 +39,7 @@
     @if($esCerrados)
     Obras <b>cerradas</b> hasta el mes elegido · margen acumulado al corte · solo lectura.
     @else
-    Margen real por obra, <b>acumulado al corte</b> · solo obras abiertas y parciales · solo lectura.
+    Margen real por obra: <b>del mes</b> y <b>acumulado al corte</b> · solo obras abiertas y parciales · solo lectura.
     @endif
     <x-slot:actions>
         {{-- Acciones en tarjeta blanca sobre el banner, para que se lean claro y no se pierdan abajo. --}}
@@ -143,16 +143,19 @@
         <div style="font-size:15px;font-weight:800;color:#1B3F6E">{{ count($obras) }}</div>
     </div>
     <div style="flex:1 1 150px;background:#fff;border:1px solid #E5E9F0;border-radius:10px;padding:9px 13px">
-        <div style="font-size:10px;color:#9CA3AF;text-transform:uppercase;letter-spacing:.03em">Ingreso total</div>
+        <div style="font-size:10px;color:#9CA3AF;text-transform:uppercase;letter-spacing:.03em">Ingreso total <span style="color:#C7CDD6">· acum.</span></div>
         <div style="font-size:15px;font-weight:800;color:#1B3F6E">{{ $fmt($totales['ingreso']) }}</div>
+        <div style="font-size:10.5px;color:#9CA3AF;margin-top:1px">Mes: {{ $fmt($totales['ingreso_mes'] ?? 0) }}</div>
     </div>
     <div style="flex:1 1 150px;background:#fff;border:1px solid #E5E9F0;border-radius:10px;padding:9px 13px">
-        <div style="font-size:10px;color:#9CA3AF;text-transform:uppercase;letter-spacing:.03em">Costo total</div>
+        <div style="font-size:10px;color:#9CA3AF;text-transform:uppercase;letter-spacing:.03em">Costo total <span style="color:#C7CDD6">· acum.</span></div>
         <div style="font-size:15px;font-weight:800;color:#374151">{{ $fmt($totales['total_costo']) }}</div>
+        <div style="font-size:10.5px;color:#9CA3AF;margin-top:1px">Mes: {{ $fmt($totales['total_costo_mes'] ?? 0) }}</div>
     </div>
     <div style="flex:1 1 180px;background:#fff;border:1px solid #E5E9F0;border-radius:10px;padding:9px 13px">
-        <div style="font-size:10px;color:#9CA3AF;text-transform:uppercase;letter-spacing:.03em">Margen total</div>
+        <div style="font-size:10px;color:#9CA3AF;text-transform:uppercase;letter-spacing:.03em">Margen total <span style="color:#C7CDD6">· acum.</span></div>
         <div style="font-size:15px;font-weight:800;color:{{ $colSigno($totales['mc']) }}">{{ $fmt($totales['mc']) }} <span style="font-size:12px;font-weight:700">({{ $pct($totales['mc_pct']) }})</span></div>
+        <div style="font-size:10.5px;color:#9CA3AF;margin-top:1px">Mes: <b style="color:{{ $colSigno($totales['mc_mes'] ?? 0) }}">{{ $fmt($totales['mc_mes'] ?? 0) }}</b> ({{ $pct($totales['mc_pct_mes'] ?? null) }})</div>
     </div>
 </div>
 @else
@@ -201,23 +204,34 @@
             @endif
         </div>
 
-        {{-- Métricas --}}
-        <div style="display:flex;gap:10px;flex-wrap:wrap;border-top:1px solid #F1F3F7;padding-top:9px">
-            <div style="flex:1 1 90px">
-                <div style="font-size:10px;color:#9CA3AF;text-transform:uppercase;letter-spacing:.03em">Ingreso</div>
-                <div style="font-size:13.5px;font-weight:700;color:#1B3F6E">{{ $fmt($ing) }}</div>
-            </div>
-            <div style="flex:1 1 90px">
-                <div style="font-size:10px;color:#9CA3AF;text-transform:uppercase;letter-spacing:.03em">Costo</div>
-                <div style="font-size:13.5px;font-weight:700;color:#374151">{{ $fmt($o['total_costo']) }}</div>
-            </div>
-            <div style="flex:1 1 90px">
-                <div style="font-size:10px;color:#9CA3AF;text-transform:uppercase;letter-spacing:.03em">Margen</div>
-                <div style="display:flex;align-items:center;gap:6px">
-                    <span style="font-weight:800;padding:2px 9px;border-radius:9px;background:{{ $s[0] }};color:{{ $s[1] }};font-size:12.5px">{{ $pct($o['mc_pct']) }}</span>
-                    <span style="font-size:12px;font-weight:600;color:{{ $colSigno($o['mc']) }}">{{ $fmt($o['mc']) }}</span>
+        {{-- Métricas: ACUMULADO al corte --}}
+        <div style="border-top:1px solid #F1F3F7;padding-top:9px">
+            <div style="font-size:9.5px;color:#94A3B8;text-transform:uppercase;letter-spacing:.04em;font-weight:700;margin-bottom:5px">Acumulado al corte</div>
+            <div style="display:flex;gap:10px;flex-wrap:wrap">
+                <div style="flex:1 1 90px">
+                    <div style="font-size:10px;color:#9CA3AF;text-transform:uppercase;letter-spacing:.03em">Ingreso</div>
+                    <div style="font-size:13.5px;font-weight:700;color:#1B3F6E">{{ $fmt($ing) }}</div>
+                </div>
+                <div style="flex:1 1 90px">
+                    <div style="font-size:10px;color:#9CA3AF;text-transform:uppercase;letter-spacing:.03em">Costo</div>
+                    <div style="font-size:13.5px;font-weight:700;color:#374151">{{ $fmt($o['total_costo']) }}</div>
+                </div>
+                <div style="flex:1 1 90px">
+                    <div style="font-size:10px;color:#9CA3AF;text-transform:uppercase;letter-spacing:.03em">Margen</div>
+                    <div style="display:flex;align-items:center;gap:6px">
+                        <span style="font-weight:800;padding:2px 9px;border-radius:9px;background:{{ $s[0] }};color:{{ $s[1] }};font-size:12.5px">{{ $pct($o['mc_pct']) }}</span>
+                        <span style="font-size:12px;font-weight:600;color:{{ $colSigno($o['mc']) }}">{{ $fmt($o['mc']) }}</span>
+                    </div>
                 </div>
             </div>
+        </div>
+
+        {{-- Métricas: SOLO DEL MES (cómo va el mes) --}}
+        <div style="background:#F8FAFC;border:1px solid #EEF2F7;border-radius:9px;padding:7px 10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+            <span style="font-size:9.5px;color:#64748B;text-transform:uppercase;letter-spacing:.04em;font-weight:800">{{ $meses[$mes] ?? 'Mes' }}</span>
+            <span style="font-size:11px;color:#6B7280">Ing. <b style="color:#1B3F6E">{{ $fmt($o['ingreso_mes']) }}</b></span>
+            <span style="font-size:11px;color:#6B7280">Costo <b style="color:#374151">{{ $fmt($o['total_costo_mes']) }}</b></span>
+            <span style="font-size:11px;color:#6B7280">Margen <b style="color:{{ $colSigno($o['mc_mes']) }}">{{ $fmt($o['mc_mes']) }}</b> ({{ $pct($o['mc_pct_mes']) }})</span>
         </div>
 
         <div style="font-size:11px;color:#9CA3AF">Ofertado: <b style="color:#6B7280">{{ $pct($o['ofertado']) }}</b></div>
@@ -232,27 +246,37 @@
         {{-- Esquema de costos (expandible) --}}
         <div id="esq-{{ $i }}" style="display:none;border-top:1px dashed #E5E9F0;padding-top:8px">
             <table style="width:100%;border-collapse:collapse;font-size:11px">
+                <tr style="color:#94A3B8;font-size:9.5px;text-transform:uppercase;letter-spacing:.03em">
+                    <td style="padding:2px 4px"></td>
+                    <td style="padding:2px 4px;text-align:right">{{ $meses[$mes] ?? 'Mes' }}</td>
+                    <td style="padding:2px 4px;text-align:right">Acum.</td>
+                    <td style="padding:2px 4px;text-align:right">% acum.</td>
+                </tr>
                 <tr style="color:#9CA3AF">
                     <td style="padding:3px 4px">Ingreso</td>
+                    <td style="padding:3px 4px;text-align:right;color:#475569">{{ $fmt($o['ingreso_mes']) }}</td>
                     <td style="padding:3px 4px;text-align:right;font-weight:600;color:#1B3F6E">{{ $fmt($ing) }}</td>
                     <td style="padding:3px 4px;text-align:right">{{ abs($ing) > 0.5 ? '100,0%' : '—' }}</td>
                 </tr>
                 @foreach($orden as $ck)
                 <tr>
                     <td style="padding:3px 4px 3px 12px;color:#374151">{{ $cats[$ck] }}</td>
+                    <td style="padding:3px 4px;text-align:right;color:#64748B">{{ $fmt($o['cat_mes'][$ck] ?? 0) }}</td>
                     <td style="padding:3px 4px;text-align:right;color:#374151">{{ $fmt($o['cat'][$ck] ?? 0) }}</td>
                     <td style="padding:3px 4px;text-align:right;color:#9CA3AF">{{ $part($o['cat'][$ck] ?? 0, $ing) }}</td>
                 </tr>
                 @endforeach
                 <tr style="border-top:1px solid #E5E7EB">
                     <td style="padding:3px 4px;font-weight:700;color:#374151">Total costo</td>
+                    <td style="padding:3px 4px;text-align:right;font-weight:700;color:#64748B">{{ $fmt($o['total_costo_mes']) }}</td>
                     <td style="padding:3px 4px;text-align:right;font-weight:700">{{ $fmt($o['total_costo']) }}</td>
                     <td style="padding:3px 4px;text-align:right;color:#9CA3AF">{{ $part($o['total_costo'], $ing) }}</td>
                 </tr>
                 <tr style="border-top:2px solid #BEE3C9;background:#F3F8F4">
-                    <td style="padding:4px;font-weight:800;color:{{ $colSigno($o['mc']) }}">Margen</td>
+                    <td style="padding:4px;font-weight:800;color:#374151">Margen</td>
+                    <td style="padding:4px;text-align:right;font-weight:800;color:{{ $colSigno($o['mc_mes']) }}">{{ $fmt($o['mc_mes']) }} <span style="font-weight:700">({{ $pct($o['mc_pct_mes']) }})</span></td>
                     <td style="padding:4px;text-align:right;font-weight:800;color:{{ $colSigno($o['mc']) }}">{{ $fmt($o['mc']) }}</td>
-                    <td style="padding:4px;text-align:right;font-weight:800">{{ $pct($o['mc_pct']) }}</td>
+                    <td style="padding:4px;text-align:right;font-weight:800;color:{{ $colSigno($o['mc']) }}">{{ $pct($o['mc_pct']) }}</td>
                 </tr>
             </table>
             @if($o['resp_comercial'])<div style="font-size:10.5px;color:#9CA3AF;margin-top:5px">Comercial: {{ $o['resp_comercial'] }}</div>@endif
