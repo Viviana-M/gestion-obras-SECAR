@@ -121,15 +121,18 @@ class DashboardInicioController extends Controller
         $base = collect(array_values($proyAnio2))
             ->reject(fn($p) => $esOverhead($p['codigo']));
 
-        // Grupo 1 — sin ingreso, con costo reconocido (cuenta 6) o inventario por distribuir (1420).
-        // El monto "pendiente de facturar" = costo reconocido + saldo 1420 (mismo 1420 que Margen).
+        // Grupo 1 — sin ingreso, con costo RECONOCIDO (cuenta 6) + POR RECONOCER (saldo 1420, inventario
+        // en tránsito). El monto es la suma de ambos: lo que la obra tiene cargado y aún no facturó. El
+        // 1420 es el mismo que "Margen por proyecto" usa como saldo por distribuir.
         $sinIngresoCol = $base
             ->reject(fn($p) => $esGarantia($p['codigo']))
             ->filter(fn($p) => $p['ingreso'] == 0 && ($p['costo'] + $p['por_aplicar']) > 0)
             ->map(fn($p) => [
-                'codigo'      => $p['codigo'],
-                'nombre'      => $p['nombre'],
-                'costo_total' => $p['costo'] + $p['por_aplicar'],
+                'codigo'       => $p['codigo'],
+                'nombre'       => $p['nombre'],
+                'costo_total'  => $p['costo'] + $p['por_aplicar'],
+                'reconocido'   => $p['costo'],        // cuenta 6
+                'por_reconocer'=> $p['por_aplicar'],  // saldo 1420 (inventario en tránsito)
             ])
             ->sortByDesc('costo_total')
             ->values();

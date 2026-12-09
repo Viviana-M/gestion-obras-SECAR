@@ -74,19 +74,20 @@ class PaginaInicioTest extends TestCase
     #[Test]
     public function el_panel_de_riesgo_oculta_los_codigos_de_overhead(): void
     {
-        $rf = function (string $cod, string $cm, float $er) {
+        // Inventario en tránsito (saldo 1420) sin ingreso.
+        $rf = function (string $cod, float $er) {
             RegistroFinanciero::create([
-                'codigo_proyecto' => $cod, 'nombre_proyecto' => 'Proy '.$cod, 'cuenta_contable' => '61300105',
-                'cuenta_mayor' => $cm, 'estado_er' => $er, 'valor_debito' => 0, 'valor_credito' => 0,
+                'codigo_proyecto' => $cod, 'nombre_proyecto' => 'Proy '.$cod, 'cuenta_contable' => '14200105',
+                'cuenta_mayor' => 'Costos por aplicar', 'estado_er' => $er, 'valor_debito' => 0, 'valor_credito' => 0,
                 'mes' => 7, 'anio' => 2026,
             ]);
         };
-        // Obra real con costo y sin ingreso → sí aparece.
-        $rf('C-100', 'Costos aplicados', -500000);
-        // Overhead (MTO/INS/ADM) con costo y sin ingreso → NO debe aparecer.
-        $rf('MTO00099', 'Costos aplicados', -900000);
-        $rf('INS00099', 'Costos aplicados', -800000);
-        $rf('ADM00099', 'Costos aplicados', -700000);
+        // Obra real con inventario en tránsito y sin ingreso → sí aparece.
+        $rf('C-100', -500000);
+        // Overhead (MTO/INS/ADM) → NO debe aparecer.
+        $rf('MTO00099', -900000);
+        $rf('INS00099', -800000);
+        $rf('ADM00099', -700000);
 
         $resp = $this->actingAs($this->usuario(['gestion_financiera' => 'ver']))
             ->get('/dashboard?anio1=2025&anio2=2026');
@@ -126,7 +127,7 @@ class PaginaInicioTest extends TestCase
     }
 
     #[Test]
-    public function con_costo_sin_ingreso_usa_el_saldo_1420_no_toda_la_cuenta_14(): void
+    public function sin_ingreso_suma_costo_reconocido_y_saldo_1420(): void
     {
         $rf = function (string $cod, string $cm, float $er, string $cuenta) {
             RegistroFinanciero::create([
@@ -135,20 +136,26 @@ class PaginaInicioTest extends TestCase
                 'mes' => 7, 'anio' => 2026,
             ]);
         };
-        // Saldo por distribuir en 1420, sin ingreso → aparece, con ese monto (= lo que muestra Margen).
+        // Solo saldo 1420 (por reconocer), sin ingreso.
         $rf('R-050', 'Costos por aplicar', -29_630_000, '14200105');
-        // Cuenta 14 que NO es 1420 (p. ej. 1455 contrapartida), sin ingreso ni costo → NO aparece.
+        // Cuenta 14 que NO es 1420 (1455 contrapartida) → no cuenta.
         $rf('R-060', 'Costos por aplicar', -10_000_000, '14550105');
-        // Costo reconocido (cuenta 6) sin ingreso → también aparece.
+        // Solo costo reconocido (cuenta 6), sin ingreso.
         $rf('C-051', 'Costos aplicados', -5_000_000, '61300105');
 
         $sin = collect($this->actingAs($this->usuario(['gestion_financiera' => 'ver']))
             ->get('/dashboard?anio1=2025&anio2=2026')->viewData('sinIngreso'))->keyBy('codigo');
 
-        $this->assertArrayHasKey('R-050', $sin->all());
+        // R-050: el total es el 1420 (por reconocer), reconocido 0.
         $this->assertEqualsWithDelta(29_630_000, $sin['R-050']['costo_total'], 1);
-        $this->assertArrayNotHasKey('R-060', $sin->all());   // 1455 no cuenta
-        $this->assertArrayHasKey('C-051', $sin->all());
+        $this->assertEqualsWithDelta(29_630_000, $sin['R-050']['por_reconocer'], 1);
+        $this->assertEqualsWithDelta(0, $sin['R-050']['reconocido'], 1);
+        // C-051: el total es el costo reconocido, por reconocer 0.
+        $this->assertEqualsWithDelta(5_000_000, $sin['C-051']['costo_total'], 1);
+        $this->assertEqualsWithDelta(5_000_000, $sin['C-051']['reconocido'], 1);
+        $this->assertEqualsWithDelta(0, $sin['C-051']['por_reconocer'], 1);
+        // La 1455 no cuenta.
+        $this->assertArrayNotHasKey('R-060', $sin->all());
     }
 
     #[Test]
