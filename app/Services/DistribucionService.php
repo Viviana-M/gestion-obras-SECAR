@@ -716,6 +716,11 @@ class DistribucionService
             ->merge(\App\Models\ManoObraDirecta::where('activo', true)->pluck('cedula'))
             ->map(fn ($c) => trim((string) $c))->filter()->flip(); // solo para el orden del cruce FIFO (flag 'mo')
         $cuentasMo = array_flip(\App\Services\RedistribucionMoEspecialService::CUENTAS_MO);
+        // Personal de APOYO (maestro ManoObraDirecta). Su MO viene reversada en el cierre (neto 0 por
+        // tercero), así que en el cruce FIFO debe consumirse PRIMERO para que su reverso limpie SU
+        // propio cargo (y no el de un operativo más antiguo) y así NO aparezca en otros costos.
+        $apoyoCed = \App\Models\ManoObraDirecta::where('activo', true)->pluck('cedula')
+            ->map(fn ($c) => trim((string) $c))->filter()->flip();
 
         // Lo que la bolsa EXTRAE como "Mano de obra del personal" es EXACTAMENTE lo que la tarjeta reparte
         // por persona (manoObraDirectaPorPersona). Usamos su MISMO desglose (un, cuenta, tercero) para
@@ -783,6 +788,7 @@ class DistribucionService
                 'ord'            => $ord,
                 'min_id'         => (int) $f->min_id, // desempate estable del FIFO
                 'mo'             => isset($cuentasMo[$cuenta]) || isset($terceroMo[trim((string) $f->tercero_dcto)]), // entra al cruce FIFO
+                'apoyo'          => isset($apoyoCed[trim((string) $f->tercero_dcto)]), // apoyo: se cruza primero
                 'saldo'          => round(-1 * (float) $f->saldo_er, 2), // Libro 1 = débito − crédito
             ];
         }
@@ -1136,9 +1142,11 @@ class DistribucionService
         foreach ($terceros as $i => $t) {
             if ($t['saldo'] > 0.005) $orden[] = $i;
         }
+        // APOYO primero (su reverso limpia su propio cargo → no aparece), luego el resto de MO, y dentro
+        // de cada grupo del más antiguo al más reciente.
         usort($orden, fn ($a, $b) =>
-            [empty($terceros[$a]['mo']) ? 1 : 0, $terceros[$a]['ord'], $terceros[$a]['min_id']]
-            <=> [empty($terceros[$b]['mo']) ? 1 : 0, $terceros[$b]['ord'], $terceros[$b]['min_id']]);
+            [empty($terceros[$a]['apoyo']) ? 1 : 0, empty($terceros[$a]['mo']) ? 1 : 0, $terceros[$a]['ord'], $terceros[$a]['min_id']]
+            <=> [empty($terceros[$b]['apoyo']) ? 1 : 0, empty($terceros[$b]['mo']) ? 1 : 0, $terceros[$b]['ord'], $terceros[$b]['min_id']]);
 
         // 3) El pool absorbe los positivos; la mano de obra primero, luego el resto por antigüedad.
         foreach ($orden as $i) {
