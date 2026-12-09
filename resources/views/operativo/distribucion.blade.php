@@ -181,15 +181,8 @@
 </div>
 @endif
 
-@if(!empty($inactivasConSaldo))
-<div style="background:#FFFBEB;border:1px solid #FDE68A;border-radius:10px;padding:10px 14px;margin-bottom:1rem;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
-    <div style="font-size:13px;color:#92400E">
-        ⚠️ Hay <b>{{ count($inactivasConSaldo) }}</b> obra(s) marcada(s) como <b>inactivas</b> que todavía tienen <b>saldo en cuenta 14</b>: no se cerraron. Revísalas antes de cerrarlas.
-    </div>
-    <a href="{{ route('operativo.obras-inactivas.index', ['mes' => $mes, 'anio' => $anio, 'departamento' => $depEfectivo]) }}"
-        style="font-size:12px;font-weight:600;padding:7px 14px;background:#B45309;color:#fff;border-radius:8px;text-decoration:none;white-space:nowrap">Ver listado</a>
-</div>
-@endif
+{{-- El aviso de obras inactivas con saldo 1420 (saldos contrarios) se consulta en su propia ruta,
+     no se muestra aquí para no saturar la pantalla de Distribución. --}}
 
 @if($kpiObras > 0 || !empty($bolsas))
 {{-- CABECERA: contexto (bolsas de área + KPIs) + toolbar + semáforo. Se muestra aunque no haya
