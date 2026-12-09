@@ -682,7 +682,7 @@
 <form method="POST" action="{{ route('operativo.distribucion.guardar') }}" id="form-dist">
 @csrf
 <input type="hidden" name="mano_obra_activa" value="1">
-<script>window.MO_OBRAS = @json($moObrasInfo ?? new stdClass); window.MO_PERSONAS_DEP = @json($moPersonasDep ?? new stdClass); window.MO_EDIT = @json($puedeEditar ?? false);</script>
+<script>window.MO_OBRAS = @json($moObrasInfo ?? new stdClass); window.MO_PERSONAS_DEP = @json($moPersonasDep ?? new stdClass); window.MO_EDIT = @json($puedeEditar ?? false); window.DIST_FILTRADO = @json($masFiltrosActivo ?? false);</script>
 <input type="hidden" name="mes" value="{{ $mes }}">
 <input type="hidden" name="anio" value="{{ $anio }}">
 <input type="hidden" name="dist" value="{{ $distId }}">
@@ -2237,6 +2237,7 @@ document.addEventListener('DOMContentLoaded', function(){
         form.querySelectorAll('input[data-tipo="aplicar"]').forEach(i => { if (i.name) fd.set(i.name, String(soloDigitos(i.value))); });
         fd.set('auto', '1');
         fd.set('accion', 'guardar');
+        if (window.DIST_FILTRADO) fd.set('guardado_parcial', '1'); // filtro activo: guardar solo lo visible, conservar el resto
         anexarEditadas(fd);   // merge por obra: solo lo que el usuario tocó
         fetch(URL_GUARDAR, {
             method: 'POST',
@@ -2391,6 +2392,7 @@ document.addEventListener('DOMContentLoaded', function(){
         form.querySelectorAll('input[data-tipo="aplicar"]').forEach(i => { if (i.name) fd.set(i.name, String(soloDigitos(i.value))); });
         fd.set('auto', '0');
         fd.set('accion', 'guardar');
+        if (window.DIST_FILTRADO) fd.set('guardado_parcial', '1'); // filtro activo: guardar solo lo visible, conservar el resto
         if (confirmarReemplazo) fd.set('confirmar_reemplazo', '1');
         anexarEditadas(fd);   // merge por obra: solo lo que el usuario tocó
         fetch(URL_GUARDAR, {

@@ -116,6 +116,27 @@ class ProteccionBorradorTest extends TestCase
     }
 
     #[Test]
+    public function el_guardado_parcial_por_filtro_no_dispara_el_guard_y_conserva_el_resto(): void
+    {
+        // Pantalla FILTRADA (p. ej. "garantías"): solo se envía 1 obra, pero con guardado_parcial=1 NO
+        // debe salir el aviso de "reemplazar" ni borrar el resto del borrador: se actualiza la visible y
+        // se conservan las demás.
+        $this->borradorGrande(6); // C-1..C-6, 1.000.000 c/u
+        $op = $this->operador();
+
+        $this->actingAs($op)->postJson(route('operativo.distribucion.guardar'), [
+            'accion' => 'guardar', 'mes' => 7, 'anio' => 2026, 'departamento' => 'mantenimiento', 'lock_version' => 1,
+            'guardado_parcial' => 1,
+            'aplicar' => ['C-1' => ['14200105' => 777]],
+        ])->assertOk()->assertJson(['ok' => true]);
+
+        // C-1 se actualizó; C-2..C-6 se conservan intactas (no se reemplazó todo el borrador).
+        $this->assertEqualsWithDelta(777, AplicacionCosto::where('codigo_proyecto', 'C-1')->sum('monto_aplicar'), 1);
+        $this->assertEqualsWithDelta(1000000, AplicacionCosto::where('codigo_proyecto', 'C-6')->sum('monto_aplicar'), 1);
+        $this->assertSame(6, AplicacionCosto::distinct()->pluck('codigo_proyecto')->count());
+    }
+
+    #[Test]
     public function al_entrar_se_retoma_la_ultima_version_aunque_este_reemplazada(): void
     {
         // Todas las versiones quedaron reemplazadas (no hay vigente): igual se retoma, no base vacía.
