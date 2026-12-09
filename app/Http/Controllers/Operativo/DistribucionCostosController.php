@@ -444,6 +444,15 @@ class DistribucionCostosController extends Controller
             return (int) $c->year === (int) $anio && (int) $c->month === (int) $mes;
         };
 
+        // Obras DISTRIBUIDAS en el mes en curso (tienen líneas de AplicacionCosto de este mes/año en
+        // cualquier borrador/versión): tenían saldo en la 1420 que se distribuyó. Aunque queden cerradas
+        // y su neto en 0, deben verse en la distribución del mes para poder totalizar. (A diferencia de
+        // un simple movimiento de 1420 que netea 0 por un reverso/reclasificación, aquí hubo reparto.)
+        $distribuidasEsteMes = AplicacionCosto::where('mes', $mes)->where('anio', $anio)
+            ->where('monto_aplicar', '>', 0)
+            ->distinct()->pluck('codigo_proyecto');
+        $distribuidaEsteMes = $distribuidasEsteMes->flip();
+
         // Observaciones del coordinador para este mes/año
         $observaciones = ObservacionObra::where('anio', $anio)->where('mes', $mes)
             ->pluck('observacion', 'codigo_proyecto');
@@ -534,6 +543,9 @@ class DistribucionCostosController extends Controller
                 // Órdenes CERRADAS EN ESTE MES (fecha de cierre dentro del mes/año que se distribuye):
                 // se incluyen aunque no tengan otra actividad, para verlas en la distribución del mes.
                 ->merge($fechaCierre->keys()->filter(fn ($c) => $cerradaEsteMes((string) $c)))
+                // Órdenes DISTRIBUIDAS este mes (el saldo de 1420 que se repartió): aunque queden cerradas
+                // y su neto en 0, deben verse para totalizar.
+                ->merge($distribuidasEsteMes)
                 ->unique();
             foreach ($codigosExtra as $cod) {
                 $cod = (string) $cod;
@@ -751,19 +763,21 @@ class DistribucionCostosController extends Controller
         // Acota el aviso ("Hay N obras…") al departamento filtrado en pantalla (y al permitido del usuario).
         $inactivasConSaldo = $this->soloDepartamentoPermitido($inactivasConSaldo, $usuario, $depEfectivo);
 
-        $obras = array_filter($obras, function ($o) use ($tipo, $estadoFiltro, $prefijosDepto, $bolsaCodigos, $enBorrador, $cerradaEsteMes) {
+        $obras = array_filter($obras, function ($o) use ($tipo, $estadoFiltro, $prefijosDepto, $bolsaCodigos, $enBorrador, $cerradaEsteMes, $distribuidaEsteMes) {
             if (isset($bolsaCodigos[$o['codigo']])) return false;
             // Bolsas de apoyo (ADM00099, …): nunca son obras de distribución, en ninguna vista.
             if (in_array($o['codigo'], self::BOLSAS_APOYO_EXCLUIDAS, true)) return false;
             // Las órdenes CERRADas quedan fuera de la distribución base (las cerradas con saldo viven en
             // Contabilidad → Proyectos inactivos con saldo). EXCEPCIONES en las que SÍ se conservan:
             //  - si la obra YA se trabajó en ESTE borrador (trazabilidad de lo distribuido), o
-            //  - si se CERRÓ EN ESTE MES (fecha de cierre dentro del mes/año que se distribuye): el cierre
-            //    del mes es parte integral del proceso y hay que verlo para totalizar. Las cerradas en
-            //    meses anteriores sí se omiten (el mes siguiente ya no aparecen).
+            //  - si se CERRÓ EN ESTE MES (fecha de cierre dentro del mes/año que se distribuye), o
+            //  - si se DISTRIBUYÓ ESTE MES (tenía saldo de 1420 que se repartió), aunque su neto sea 0.
+            // El cierre del mes y lo distribuido son parte integral del proceso y se necesitan para
+            // totalizar. Las cerradas en meses anteriores sin distribución este mes sí se omiten.
             if ($o['estado'] === 'cerrada'
                 && ! isset($enBorrador[$o['codigo']])
-                && ! $cerradaEsteMes($o['codigo'])) {
+                && ! $cerradaEsteMes($o['codigo'])
+                && ! isset($distribuidaEsteMes[$o['codigo']])) {
                 return false;
             }
             if ($tipo !== 'todos' && $o['tipo'] !== $tipo) return false;
