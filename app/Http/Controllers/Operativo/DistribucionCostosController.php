@@ -1783,6 +1783,22 @@ class DistribucionCostosController extends Controller
         // pisen. En 'enviar' (plano final) o si el front no manda la lista, se usa el guardado completo
         // de siempre (legacy).
         $editadas  = array_values(array_unique(array_map('strval', (array) $request->input('obras_editadas', []))));
+
+        // Guardado PARCIAL por FILTRO: cuando la pantalla está filtrada (p. ej. "garantías", o por
+        // estado/vista), el servidor solo renderiza —y el front solo envía— las obras visibles. Guardar
+        // NO debe reemplazar todo el borrador por ese subconjunto (el aviso "quedaría con 8 de 165"). Se
+        // tratan TODAS las obras enviadas como alcance del merge: se actualizan ellas y se conserva el
+        // resto del borrador. Así se puede guardar "garantías" sobre el borrador que ya se lleva.
+        if ($request->boolean('guardado_parcial') && $accion !== 'enviar') {
+            $obrasEnviadas = array_unique(array_merge(
+                array_map('strval', array_keys((array) $aplicar)),
+                array_map('strval', array_keys((array) $request->input('estado_obra', []))),
+                array_map('strval', array_keys((array) $request->input('asignacion_bolsa', []))),
+                array_map('strval', array_keys((array) $request->input('mano_obra', []))),
+                array_map('strval', array_keys((array) $request->input('observacion', [])))
+            ));
+            $editadas = array_values(array_unique(array_merge($editadas, $obrasEnviadas)));
+        }
         // El merge protege trabajo YA GUARDADO de otra persona. El PRIMER guardado de un borrador nuevo
         // (sin AplicacionCosto todavía) no tiene nada que proteger: debe persistir COMPLETO (legacy), o
         // la precarga / "Aplicar todo" se guardaría solo parcialmente. A partir del 2º guardado (ya hay
