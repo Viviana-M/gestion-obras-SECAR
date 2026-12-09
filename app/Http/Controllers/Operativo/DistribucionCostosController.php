@@ -3178,6 +3178,19 @@ class DistribucionCostosController extends Controller
             array_keys($porObra), array_keys($provPorObra), array_keys($moPorObra),
             $cerradasDep, $ingDep, $costoDep
         )));
+
+        // El informe (relación por obra) lista SOLO las obras que hacen parte de la distribución: las
+        // cerradas/parciales (lo que se contabiliza 14→61). Las ABIERTAS no se listan, aunque tengan
+        // inventario/ingreso. Estado efectivo: cierre contable → cuenta; estado manual (ObraEstado) → ese;
+        // sin estado → parcial si facturó este mes, abierta si no.
+        $cerradasPC    = ProyectoCerrado::pluck('codigo_proyecto')->flip();
+        $estadoManualR = ObraEstado::pluck('estado', 'codigo_proyecto');
+        $codigos = array_values(array_filter($codigos, function ($cod) use ($cerradasPC, $estadoManualR, $ingMes) {
+            if (isset($cerradasPC[$cod])) return true;
+            $e = $estadoManualR[$cod] ?? null;
+            if ($e !== null) return in_array((string) $e, ['parcial', 'cerrada', 'cerrada_total', 'cerrada_parcial'], true);
+            return abs((float) ($ingMes[$cod] ?? 0)) >= 0.5;
+        }));
         sort($codigos);
 
         $pend14 = RegistroFinanciero::where('cuenta_mayor', 'Costos por aplicar')
@@ -3234,9 +3247,11 @@ class DistribucionCostosController extends Controller
             $mc       = $ing - $costoTot;
             $mcPct    = $ing != 0 ? ($mc / $ing * 100) : null;
 
-            $estado = ($estados[$cod] ?? null) === 'cerrada'
-                ? 'cerrada'
-                : (abs($ing) >= 0.5 ? 'parcial' : 'abierta');
+            // La lista ya está filtrada a contabilizables (cerradas/parciales): lo que no es cerrada,
+            // es parcial. El estado efectivo: cierre contable o ObraEstado cerrada → cerrada; el resto parcial.
+            $em = (string) ($estados[$cod] ?? '');
+            $estado = (isset($cerradasPC[$cod]) || in_array($em, ['cerrada', 'cerrada_total'], true))
+                ? 'cerrada' : 'parcial';
 
             $nivel = \App\Services\DistribucionService::nivelMargen($mcPct, \App\Models\User::departamentoDeCodigo($cod));
 
