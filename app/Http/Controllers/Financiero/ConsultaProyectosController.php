@@ -299,6 +299,22 @@ class ConsultaProyectosController extends Controller
         // el valor que se envió para registrar en el plano. Reemplaza a la MO de la 61 cuando exista.
         $moSup = $this->svc->moSupervisoresPorObra($anio, $mes, $codigos);
 
+        // Fecha de INICIO del proyecto = primer movimiento registrado (MIN fecha_docto). Si no hay
+        // fecha de documento, se cae al primer período con movimiento (mes/año).
+        $inicio = RegistroFinanciero::whereIn('codigo_proyecto', $codigos)
+            ->selectRaw('codigo_proyecto, MIN(fecha_docto) as fdoc, MIN(anio*100+mes) as periodo')
+            ->groupBy('codigo_proyecto')->get()
+            ->mapWithKeys(function ($r) {
+                if (! empty($r->fdoc)) {
+                    return [$r->codigo_proyecto => \Illuminate\Support\Carbon::parse($r->fdoc)->format('d/m/Y')];
+                }
+                if ($r->periodo) {
+                    $p = (int) $r->periodo;
+                    return [$r->codigo_proyecto => sprintf('%02d/%04d', $p % 100, intdiv($p, 100))];
+                }
+                return [$r->codigo_proyecto => null];
+            });
+
         // Lista de responsables disponibles (para el filtro), de las obras en el corte.
         $responsables = $fichas->pluck('responsable_obra')->map(fn ($r) => trim((string) $r))
             ->filter()->unique()->sort()->values()->all();
@@ -359,6 +375,7 @@ class ConsultaProyectosController extends Controller
                 'resp_comercial' => trim((string) ($ficha->responsable_comercial ?? '')) ?: null,
                 'tipo'         => $tk,
                 'estado_obra'  => $estadoObra,
+                'inicio'       => $inicio[$cod] ?? null,
                 'departamento' => $dep,
                 'ingreso'      => $pnl['ingreso'],
                 'cat'          => $pnl['cat'],

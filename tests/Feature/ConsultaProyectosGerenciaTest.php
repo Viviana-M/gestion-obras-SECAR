@@ -404,6 +404,27 @@ class ConsultaProyectosGerenciaTest extends TestCase
     }
 
     #[Test]
+    public function muestra_la_fecha_de_inicio_del_proyecto(): void
+    {
+        $this->homolog('14200105', 'EQU-MAT-SUM');
+        $this->ingreso('C-700', 1000000, 7, 2026);
+        $this->saldo14('C-700');
+        // Movimientos con fecha: el primero (inicio) es 2024-03-15.
+        RegistroFinanciero::create(['codigo_proyecto' => 'C-700', 'nombre_proyecto' => 'x', 'cuenta_contable' => '41350100',
+            'cuenta_mayor' => 'Ingreso', 'estado_er' => 1, 'valor_debito' => 0, 'valor_credito' => 0,
+            'mes' => 3, 'anio' => 2024, 'fecha_docto' => '2024-03-15']);
+        RegistroFinanciero::create(['codigo_proyecto' => 'C-700', 'nombre_proyecto' => 'x', 'cuenta_contable' => '41350100',
+            'cuenta_mayor' => 'Ingreso', 'estado_er' => 1, 'valor_debito' => 0, 'valor_credito' => 0,
+            'mes' => 6, 'anio' => 2025, 'fecha_docto' => '2025-06-20']);
+
+        $o = collect($this->actingAs($this->gerente())
+            ->get(route('financiero.proyectos', ['mes' => 7, 'anio' => 2026]))
+            ->viewData('obras'))->keyBy('codigo');
+
+        $this->assertSame('15/03/2024', $o['C-700']['inicio']);
+    }
+
+    #[Test]
     public function filtra_por_departamento_tipo_y_responsable(): void
     {
         $this->seedEsc();

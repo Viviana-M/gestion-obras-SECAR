@@ -189,9 +189,16 @@
             </div>
         </div>
 
-        {{-- Responsable --}}
-        <div style="font-size:12px;color:{{ $o['responsable'] ? '#1B4C7A' : '#9CA3AF' }};display:flex;align-items:center;gap:6px">
-            <span>👤</span><span>{{ $o['responsable'] ?: '— Sin asignar —' }}</span>
+        {{-- Responsable + inicio del proyecto --}}
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+            <div style="font-size:12px;color:{{ $o['responsable'] ? '#1B4C7A' : '#9CA3AF' }};display:flex;align-items:center;gap:6px">
+                <span>👤</span><span>{{ $o['responsable'] ?: '— Sin asignar —' }}</span>
+            </div>
+            @if(!empty($o['inicio']))
+            <div style="font-size:11px;color:#9CA3AF;display:flex;align-items:center;gap:5px" title="Primer movimiento registrado del proyecto">
+                <span>📅</span><span>Desde {{ $o['inicio'] }}</span>
+            </div>
+            @endif
         </div>
 
         {{-- Métricas --}}
