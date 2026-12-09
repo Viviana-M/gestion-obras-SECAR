@@ -77,6 +77,30 @@ class GuardarBolsaMontosPersisteTest extends TestCase
     }
 
     #[Test]
+    public function guardar_cero_en_a_distribuir_persiste_como_cero(): void
+    {
+        // Caso de Viviana: poner "A distribuir" = 0 (no distribuir nada este mes) debe quedar en 0,
+        // no volver al saldo por defecto. El input llega en blanco (="") o "0"; ambos valen 0.
+        $this->sembrarBolsa();
+
+        $this->actingAs($this->operador())->postJson(route('operativo.distribucion.bolsa-montos'), [
+            'mes' => $this->mes, 'anio' => $this->anio, 'departamento' => 'mantenimiento',
+            'monto' => ['MTO00099|14209501|900111|CCC-00002462' => ''], // en blanco = 0
+        ])->assertOk()->assertJson(['ok' => true]);
+
+        $this->assertDatabaseHas('bolsa_montos', [
+            'un_codigo' => 'MTO00099', 'cuenta_14' => '14209501', 'tercero' => '900111',
+            'documento' => 'CCC-00002462', 'monto_distribuir' => 0,
+        ]);
+
+        // Al releer, el detalle debe mostrar 0 (no el saldo de 1.000.000).
+        $periodo = Homologacion::periodo($this->anio, $this->mes);
+        $det = (new DistribucionService())->detalleBolsaTerceros(['MTO00099'], $periodo, $this->anio, $this->mes, 'todo');
+        $this->assertEqualsWithDelta(0, $det['MTO00099'][0]['monto_distribuir'], 1,
+            'Un "A distribuir" guardado en 0 debe releerse como 0, no volver al saldo.');
+    }
+
+    #[Test]
     public function con_el_cierre_cerrado_no_guarda_y_responde_422(): void
     {
         $this->sembrarBolsa();

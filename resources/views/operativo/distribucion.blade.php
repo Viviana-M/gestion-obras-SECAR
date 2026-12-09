@@ -1062,8 +1062,12 @@ function toggleBolsaZeros(c, on){
 /* Distribución en línea del detalle por tercero: al escribir "A distribuir" recalcula "Queda mes
    sig." de la fila y la fila de Totales de esa bolsa (en vivo, con separadores de miles). */
 function onBolsaDetInput(inp){
-    const v = soloDigitos(inp.value);
-    inp.value = v ? v.toLocaleString('es-CO') : '';
+    // Conservar el "0" (distribuir NADA este mes): antes `v ? ... : ''` convertía el 0 en blanco y no
+    // se podía fijar en 0. Ahora solo queda en blanco si el campo está realmente vacío.
+    const digits = String(inp.value).replace(/\D/g, '');
+    const v = digits === '' ? 0 : parseInt(digits, 10);
+    inp.value = digits === '' ? '' : v.toLocaleString('es-CO');
+    bolsaDirtyGlobal = true; // marca que hay cambios de Otros costos por guardar
     const tr = inp.closest('tr');
     const saldo = Number(tr?.dataset.saldo || 0);
     const qv = tr?.querySelector('.bd-qv'); if(qv) qv.textContent = fmt(Math.max(saldo - v, 0));
@@ -1115,6 +1119,43 @@ function guardarBolsaMontos(btn){
         if (status) { status.textContent = '⚠ ' + (err.message || 'No se pudo guardar'); status.style.color = '#B45309'; }
         try { if (typeof mostrarToast === 'function') mostrarToast('No se pudo guardar: ' + (err.message || ''), 'error'); } catch (e) {}
     }).finally(() => { btn.disabled = false; btn.textContent = prev; });
+}
+
+// ── Otros costos: persistencia junto con el guardado GLOBAL ──
+// Los montos "A distribuir"/observaciones viven en su propio <form>; para que el botón global
+// "Guardar · generar plano" (y el autoguardado) también los guarden, aquí se envían al mismo endpoint.
+var bolsaDirtyGlobal = false;
+// Marca cambios también cuando se editan las observaciones (los montos ya lo marcan en onBolsaDetInput).
+document.addEventListener('input', function (e) {
+    var t = e.target;
+    if (t && t.closest && t.closest('form[data-bolsa-montos="1"]')) {
+        bolsaDirtyGlobal = true;
+        // Marca también el borrador global como "con cambios" para que el autoguardado se dispare.
+        var fd = document.getElementById('form-dist');
+        if (fd) fd.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+});
+// Guarda por fetch (para guardado manual/auto, sin recargar). Devuelve una promesa.
+function persistirMontosBolsaFetch() {
+    var forms = document.querySelectorAll('form[data-bolsa-montos="1"]');
+    var ps = [];
+    forms.forEach(function (f) {
+        ps.push(fetch(f.action, {
+            method: 'POST',
+            headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
+            body: new FormData(f), credentials: 'same-origin',
+        }).catch(function () {}));
+    });
+    bolsaDirtyGlobal = false;
+    return Promise.all(ps);
+}
+// Guarda por sendBeacon (sobrevive a la navegación del submit "Guardar · generar plano").
+function persistirMontosBolsaBeacon() {
+    if (!navigator.sendBeacon) { persistirMontosBolsaFetch(); return; }
+    document.querySelectorAll('form[data-bolsa-montos="1"]').forEach(function (f) {
+        try { navigator.sendBeacon(f.action, new FormData(f)); } catch (e) {}
+    });
+    bolsaDirtyGlobal = false;
 }
 
 // Solo dígitos de un valor con formato (ej. "1.500.000" → 1500000).
@@ -2188,6 +2229,7 @@ document.addEventListener('DOMContentLoaded', function(){
         if (saving || submitting || stale || pausado || !dirty) return;
         saving = true;
         setStatus('Autoguardando…', '#9CA3AF');
+        if (bolsaDirtyGlobal) { try { persistirMontosBolsaFetch(); } catch (e) {} } // Otros costos van en su propio form
         const fd = new FormData(form);
         // El backend espera números limpios: quita el separador de miles de los montos "a aplicar".
         form.querySelectorAll('input[data-tipo="aplicar"]').forEach(i => { if (i.name) fd.set(i.name, String(soloDigitos(i.value))); });
@@ -2342,6 +2384,7 @@ document.addEventListener('DOMContentLoaded', function(){
         saving = true;
         setStatus('Guardando…', '#9CA3AF');
         recordarUltimaObra();
+        if (bolsaDirtyGlobal) { try { persistirMontosBolsaFetch(); } catch (e) {} } // Otros costos van en su propio form
         const fd = new FormData(form);
         form.querySelectorAll('input[data-tipo="aplicar"]').forEach(i => { if (i.name) fd.set(i.name, String(soloDigitos(i.value))); });
         fd.set('auto', '0');
@@ -2475,6 +2518,8 @@ document.addEventListener('DOMContentLoaded', function(){
         // restaura en pantalla (por si el envío abre en otra pestaña, como "Ver resumen").
         normalizarAplicar();
         setTimeout(reformatearAplicar, 0);
+        // Otros costos (su propio form): se guardan por sendBeacon para que sobrevivan a la navegación.
+        if (bolsaDirtyGlobal) { try { persistirMontosBolsaBeacon(); } catch (e2) {} }
         const btn = e.submitter;
         if (btn && btn.name === 'accion') {
             submitting = true; dirty = false; clearTimeout(tmr);
