@@ -62,7 +62,12 @@ class ReconciliarSecar extends Command
         $this->line('Backlog pre-curso que queda:      '.$f($r['backlog_pre_queda']));
         $this->line('Mes en curso que queda pendiente: '.$f($r['mes_curso_pend']));
         $this->line('Terceros ya cruzados (respetados):'.$r['ya_cruzados']);
+        $this->line('APOYO cruzado (prioridad):        '.$f($r['apoyo_cruza']));
+        $this->line('APOYO que queda (debe ser ~0):    '.$f($r['apoyo_queda']));
         $this->line('Neto de la bolsa (NO debe cambiar): '.$f($netoAntes));
+        if ($r['apoyo_queda'] > 0.5) {
+            $this->warn('⚠ Quedó backlog de apoyo sin cruzar: '.$f($r['apoyo_queda']).' (revisar; esas personas seguirían apareciendo).');
+        }
 
         if (! $this->option('apply')) {
             $this->newLine();

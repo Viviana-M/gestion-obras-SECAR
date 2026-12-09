@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\ManoObraDirecta;
 use App\Models\RegistroFinanciero;
 use Illuminate\Support\Facades\DB;
 
@@ -36,6 +37,34 @@ class ReconciliacionSecarService
         return preg_replace('/[^a-z0-9]/', '', mb_strtolower(trim((string) $s)));
     }
 
+    /** Normaliza nombre: sin acentos ni puntuación, palabras ordenadas (el orden no importa). */
+    private function normNombre(?string $s): string
+    {
+        $s = mb_strtolower(trim((string) $s));
+        $s = strtr($s, ['á' => 'a', 'é' => 'e', 'í' => 'i', 'ó' => 'o', 'ú' => 'u', 'ñ' => 'n', 'ü' => 'u']);
+        $s = preg_replace('/[^a-z0-9 ]+/', ' ', $s);
+        $t = array_values(array_filter(explode(' ', $s), fn ($x) => $x !== ''));
+        sort($t);
+        return implode(' ', $t);
+    }
+
+    /**
+     * Personas de MO de APOYO (maestro ManoObraDirecta activo). Se cruzan PRIMERO (prioridad) para
+     * que siempre queden en cero y NO aparezcan en otros costos, aunque el crédito de SECAR de esa
+     * (U.N., cuenta) no alcance para todos: el faltante cae en los demás (que igual se distribuyen).
+     *
+     * @return array{0: array<string,bool>, 1: array<string,bool>} [porCedula, porNombre]
+     */
+    private function setApoyo(): array
+    {
+        $porCed = []; $porNom = [];
+        foreach (ManoObraDirecta::where('activo', true)->get(['cedula', 'nombre']) as $p) {
+            $c = $this->normNit($p->cedula); if ($c !== '') $porCed[$c] = true;
+            $n = $this->normNombre($p->nombre); if ($n !== '') $porNom[$n] = true;
+        }
+        return [$porCed, $porNom];
+    }
+
     /**
      * Calcula el PLAN de reconciliación (sin escribir nada).
      *
@@ -49,6 +78,8 @@ class ReconciliacionSecarService
     {
         $secarN = $this->normNit(self::SECAR_NIT);
         $cortePeriodo = $corteAnio * 100 + $corteMes;
+        [$apoyoCed, $apoyoNom] = $this->setApoyo();
+        $esApoyo = fn ($doc, $nom) => isset($apoyoCed[$this->normNit($doc)]) || isset($apoyoNom[$this->normNombre($nom)]);
 
         // Todas las líneas de MO en las bolsas, hasta el corte (acumulado). Se ordenan por fecha del
         // documento para el FIFO (más antiguo primero).
@@ -106,6 +137,7 @@ class ReconciliacionSecarService
         $ajustes = [];
         $porCuenta = [];
         $tSecar = 0; $tCruza = 0; $tSobra = 0; $tPendPre = 0; $tCurso = 0; $tYaCruz = 0;
+        $tApoyoTot = 0; $tApoyoCruza = 0;
         foreach ($grupos as $g) {
             $secar = round($g['secar'], 2);
             // Pendientes pre-corte: terceros con netoPre < 0 (cargo no cruzado por su propio reverso).
@@ -116,26 +148,34 @@ class ReconciliacionSecarService
                 if ($t['netoCurso'] < -0.005) $cursoPend += -$t['netoCurso']; // mes en curso: queda pendiente
                 if ($t['netoPre'] < -0.005) {
                     $pendientes[] = ['tercero' => $t['tercero'], 'razon' => $t['razon'],
-                                     'monto' => round(-$t['netoPre'], 2), 'fecha' => $t['fechaMin'] ?? '99999999'];
+                                     'monto' => round(-$t['netoPre'], 2), 'fecha' => $t['fechaMin'] ?? '99999999',
+                                     'apoyo' => $esApoyo($t['tercero'], $t['razon'])];
                 } elseif ($t['tienePre'] && abs($t['netoPre']) <= 0.005) {
                     $tYaCruz++; // tuvo cargos pre-corte ya cruzados con su propio tercero (rule 3)
                 }
             }
-            // FIFO: más antiguo primero (por fecha del cargo).
-            usort($pendientes, fn ($a, $b) => strcmp((string) $a['fecha'], (string) $b['fecha']));
+            // PRIORIDAD: los de apoyo primero (para que siempre queden en cero); dentro de cada grupo,
+            // FIFO más antiguo primero (por fecha del cargo).
+            usort($pendientes, function ($a, $b) {
+                if ($a['apoyo'] !== $b['apoyo']) return $a['apoyo'] ? -1 : 1; // apoyo antes que no-apoyo
+                return strcmp((string) $a['fecha'], (string) $b['fecha']);
+            });
 
             // SECAR solo tiene crédito para redistribuir si su neto es positivo.
             $rem = max(0.0, $secar);
-            $cruza = 0.0;
+            $cruza = 0.0; $apoyoTot = 0.0; $apoyoCruza = 0.0;
             foreach ($pendientes as $p) {
-                if ($rem <= 0.005) break;
+                if ($p['apoyo']) $apoyoTot = round($apoyoTot + $p['monto'], 2);
+                if ($rem <= 0.005) continue;
                 $use = round(min($rem, $p['monto']), 2);
                 if ($use <= 0.005) continue;
                 $ajustes[] = ['un' => $g['un'], 'cuenta' => $g['cuenta'], 'tercero' => $p['tercero'],
                               'razon' => $p['razon'], 'monto' => $use, 'fecha' => $p['fecha']];
                 $rem = round($rem - $use, 2);
                 $cruza = round($cruza + $use, 2);
+                if ($p['apoyo']) $apoyoCruza = round($apoyoCruza + $use, 2);
             }
+            $tApoyoTot += $apoyoTot; $tApoyoCruza += $apoyoCruza;
             $pendPre = round(array_sum(array_column($pendientes, 'monto')) - $cruza, 2);
             $porCuenta[] = ['un' => $g['un'], 'cuenta' => $g['cuenta'], 'secar' => $secar,
                             'cruza' => $cruza, 'sobra' => round(max(0.0, $secar) - $cruza, 2),
@@ -154,6 +194,8 @@ class ReconciliacionSecarService
                 'backlog_pre_queda' => round($tPendPre, 2),
                 'mes_curso_pend'  => round($tCurso, 2),
                 'ya_cruzados'     => $tYaCruz,
+                'apoyo_cruza'     => round($tApoyoCruza, 2),
+                'apoyo_queda'     => round($tApoyoTot - $tApoyoCruza, 2), // debe ser ~0 (apoyo cruza primero)
                 'n_ajustes'       => count($ajustes),
             ],
         ];
