@@ -514,7 +514,9 @@ class RedistribucionMoEspecialService
         // por registrar), así que no deben aparecer como "terceros sin cruzar".
         $fondos = $this->fondosAutoliquidacion($mes, $anio, $porCed, $porNom);
 
-        $unBolsa   = UnBolsa::codigos();
+        // Solo bolsas de APOYO (…00099): la MO de las demás bolsas es «Mano de obra directa» (operación)
+        // y no la reversa este módulo, así que no debe listarse aquí como "tercero sin cruzar".
+        $unBolsa   = UnBolsa::where('codigo', 'like', '%00099')->pluck('codigo')->all();
         $cuentasMO = $this->cuentasMO($mes, $anio);
         if (empty($cuentasMO) || empty($unBolsa)) {
             return [];
@@ -562,7 +564,10 @@ class RedistribucionMoEspecialService
     {
         $maestro = ManoObraDirecta::where('activo', true)->get();
         [$porCed, $porNom] = $this->indicesMaestro($maestro);
-        $bolsas    = UnBolsa::codigos();
+        // Solo las bolsas de APOYO (administración, código …00099). La MO de las demás bolsas es de
+        // «Mano de obra directa» (operación), que NO reversa este módulo: incluirla haría ver cientos de
+        // terceros "sin cruzar" que no son de apoyo y despistan sobre la causa real.
+        $bolsas    = UnBolsa::where('codigo', 'like', '%00099')->pluck('codigo')->all();
         $cuentasMO = $this->cuentasMO($mes, $anio);
 
         $d = [
