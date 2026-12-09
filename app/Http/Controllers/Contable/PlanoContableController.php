@@ -42,6 +42,29 @@ class PlanoContableController extends Controller
         7 => 'JULIO', 8 => 'AGOSTO', 9 => 'SEPTIEMBRE', 10 => 'OCTUBRE', 11 => 'NOVIEMBRE', 12 => 'DICIEMBRE',
     ];
 
+    /** UN (bolsas) activas de un departamento. */
+    private function unsDeDepto(string $depto): array
+    {
+        return UnBolsa::where('activo', true)->where('departamento', $depto)->pluck('codigo')->all();
+    }
+
+    /**
+     * Total del cruce 14→61 de MANO DE OBRA del departamento/período: exactamente lo que aplica/descarga
+     * el plano de MO (suma de los débitos de cuenta 6 de todas las UN del departamento). Es el otro
+     * asiento del cierre, aparte del plano de costos; sumados dan el total distribuido 14→61.
+     */
+    private function totalManoObra(string $depto, int $mes, int $anio): float
+    {
+        $svc = app(\App\Services\DistribucionManoObraService::class);
+        $total = 0.0;
+        foreach ($this->unsDeDepto($depto) as $un) {
+            foreach ($svc->lineasPlano($un, $mes, $anio) as $l) {
+                $total += (float) $l['debito'];
+            }
+        }
+        return round($total, 2);
+    }
+
     public function index(Request $request)
     {
         $mes  = (int) $request->get('mes', date('n'));
@@ -67,6 +90,8 @@ class PlanoContableController extends Controller
             // debe incluirla para cuadrar con el cierre y con el costo (61) que se descarga/aplica.
             $aplicado  = (float) $lineas->sum('monto_aplicar'); // inventario + bolsa (14→61)
             $provTotal = $this->totalProvisionPlano((int) $d->mes, (int) $d->anio, (string) $d->departamento);
+            $moTotal   = $this->totalManoObra((string) $d->departamento, (int) $d->mes, (int) $d->anio);
+            $totalCostos = $aplicado + $provTotal;           // plano de costos (inventario+bolsa+provisión)
             return [
                 'id'           => $d->id,
                 'version'      => $d->version,
@@ -77,7 +102,9 @@ class PlanoContableController extends Controller
                 'lineas'       => $lineas,
                 'aplicado'     => $aplicado,                 // inventario + bolsa (desglose)
                 'provision'    => $provTotal,                // provisión que entra al plano (desglose)
-                'total'        => $aplicado + $provTotal,    // total de costo (61) = cuadra con el cierre
+                'total'        => $totalCostos,              // total del plano de COSTOS (61) = cuadra con el cierre
+                'mo_total'     => $moTotal,                  // plano de MANO DE OBRA (asiento aparte)
+                'total_14_61'  => round($totalCostos + $moTotal, 2), // cruce 14→61 completo = costos + MO
                 'obras'        => $lineas->pluck('codigo_proyecto')->unique()->count(),
             ];
         });

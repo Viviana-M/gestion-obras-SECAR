@@ -188,7 +188,10 @@ class DistribucionManoObraController extends Controller
     /** Descarga el plano SIESA 14→61 de lo asignado en el departamento (todas sus UN). */
     public function plano(Request $request)
     {
-        abort_unless($request->user()->puedeVerModulo('operacion'), 403, 'No tienes permiso para ver Operaciones.');
+        // Operaciones genera el plano de MO; Contabilidad también debe poder descargarlo para aplicar
+        // el cruce 14→61 en el ERP (es el asiento de MO, aparte del plano de costos).
+        abort_unless($request->user()->puedeVerModulo('operacion') || $request->user()->puedeVerModulo('contabilidad'),
+            403, 'No tienes permiso para ver este plano.');
         [$depto, $mes, $anio] = [$request->get('departamento'), (int) $request->get('mes'), (int) $request->get('anio')];
         $numeroDoc = max(1, (int) $request->get('documento', 1));
 
@@ -213,7 +216,10 @@ class DistribucionManoObraController extends Controller
     /** Aplica en el sistema la partida doble 14→61 de todas las UN del departamento (idempotente por UN+período). */
     public function aplicar(Request $request)
     {
-        abort_unless($request->user()->puedeEditarModulo('operacion'), 403, 'No tienes permiso para editar en Operaciones.');
+        // Operaciones o Contabilidad pueden aplicar el cruce 14→61 de MO en el sistema (asiento de MO,
+        // aparte del plano de costos). Idempotente por UN+período: re-aplicar reemplaza sus movimientos.
+        abort_unless($request->user()->puedeEditarModulo('operacion') || $request->user()->puedeEditarModulo('contabilidad'),
+            403, 'No tienes permiso para aplicar este plano.');
         $datos = $request->validate([
             'departamento' => 'required|string', 'mes' => 'required|integer|between:1,12', 'anio' => 'required|integer|min:2000',
             'documento' => 'nullable|integer|min:1',

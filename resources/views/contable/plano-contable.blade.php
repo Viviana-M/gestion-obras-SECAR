@@ -75,11 +75,14 @@
             <div style="font-size:11px;color:#9CA3AF;margin-top:3px">Enviado {{ $v['enviado_at']?->format('d/m/Y H:i') }} · por {{ $v['enviado_por'] }}</div>
         </div>
         <div style="text-align:right">
-            <div style="font-size:13px;font-weight:600;color:#1B3F6E">{{ $fmt($v['total']) }}</div>
+            <div style="font-size:13px;font-weight:700;color:#1B3F6E">{{ $fmt($v['total_14_61']) }}</div>
+            <div style="font-size:10.5px;color:#6B7280">
+                Costos {{ $fmt($v['total']) }}@if(($v['mo_total'] ?? 0) > 0) · Mano de obra {{ $fmt($v['mo_total']) }}@endif
+            </div>
             @if(($v['provision'] ?? 0) > 0)
             <div style="font-size:10.5px;color:#9CA3AF">Inventario+Otros costos {{ $fmt($v['aplicado']) }} · Provisión {{ $fmt($v['provision']) }}</div>
             @endif
-            <div style="font-size:11px;color:#6B7280">{{ $v['obras'] }} obra(s) cerrada(s)</div>
+            <div style="font-size:11px;color:#6B7280">{{ $v['obras'] }} obra(s) cerrada(s) · cruce 14→61 completo</div>
         </div>
     </div>
 
@@ -154,6 +157,59 @@
             <div style="font-size:11px;color:#6B7280;margin-top:8px;line-height:1.5">
                 Crea sólo los movimientos que afectan la <b>cuenta 14</b> (origen <code>distribucion_plano</code>), para que el saldo
                 cuadre con el ERP sin recargar BIABLE. Idempotente: re-aplicar reemplaza los movimientos de esta versión.
+            </div>
+        </div>
+        @endif
+
+        {{-- ══════ PLANO DE MANO DE OBRA (asiento 14→61 aparte del de costos) ══════ --}}
+        @if(($v['mo_total'] ?? 0) > 0)
+        <div style="background:#FAF5FF;border:1px solid #E9D5FF;border-radius:8px;padding:12px 14px;margin-bottom:12px">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+                <div style="font-size:12px;font-weight:600;color:#6D28D9">Plano de mano de obra (14→61)</div>
+                <div style="font-size:12px;font-weight:700;color:#6D28D9">{{ $fmt($v['mo_total']) }}</div>
+            </div>
+            <div style="font-size:11px;color:#6B7280;margin-bottom:10px;line-height:1.5">
+                La mano de obra es un <b>asiento aparte</b> del plano de costos. Descárgalo y aplícalo para que el
+                cruce 14→61 llegue completo al ERP. Juntos suman el total: Costos {{ $fmt($v['total']) }} + MO
+                {{ $fmt($v['mo_total']) }} = <b>{{ $fmt($v['total_14_61']) }}</b>.
+            </div>
+
+            <div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap">
+                {{-- Descargar plano de MO --}}
+                <form method="GET" action="{{ route('contable.plano-mano-obra.descargar') }}"
+                      style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap">
+                    <input type="hidden" name="departamento" value="{{ $v['departamento'] }}">
+                    <input type="hidden" name="mes" value="{{ $mes }}">
+                    <input type="hidden" name="anio" value="{{ $anio }}">
+                    <div style="flex:0 0 140px">
+                        <label style="font-size:11px;color:#6B7280;display:block;margin-bottom:4px">N.° de documento *</label>
+                        <input type="number" name="documento" min="1" required placeholder="Ej: 386"
+                            style="width:100%;padding:7px 10px;border:1px solid #E5E7EB;border-radius:8px;font-size:13px">
+                    </div>
+                    <button type="submit"
+                        style="padding:8px 18px;background:#7C3AED;color:white;border:none;border-radius:8px;font-size:13px;cursor:pointer;height:36px">
+                        ⬇ Descargar plano de MO
+                    </button>
+                </form>
+
+                {{-- Aplicar plano de MO en el sistema --}}
+                <form method="POST" action="{{ route('contable.plano-mano-obra.aplicar') }}"
+                      onsubmit="return confirm('¿Aplicar la mano de obra en el sistema? Se crea la partida doble 14→61 de MO del departamento (origen distribucion_plano). Es idempotente por UN y período: re-aplicar reemplaza sus movimientos. Podrás deshacerlo desde «Planos aplicados».');"
+                      style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap">
+                    @csrf
+                    <input type="hidden" name="departamento" value="{{ $v['departamento'] }}">
+                    <input type="hidden" name="mes" value="{{ $mes }}">
+                    <input type="hidden" name="anio" value="{{ $anio }}">
+                    <div style="flex:0 0 150px">
+                        <label style="font-size:11px;color:#6B7280;display:block;margin-bottom:4px">N.° de documento</label>
+                        <input type="number" name="documento" min="1" placeholder="Opcional"
+                            style="width:100%;padding:7px 10px;border:1px solid #E5E7EB;border-radius:8px;font-size:13px">
+                    </div>
+                    <button type="submit"
+                        style="padding:8px 18px;background:#6D28D9;color:white;border:none;border-radius:8px;font-size:13px;cursor:pointer;height:36px">
+                        ✓ Aplicar MO en el sistema
+                    </button>
+                </form>
             </div>
         </div>
         @endif

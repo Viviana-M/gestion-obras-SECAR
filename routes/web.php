@@ -95,6 +95,10 @@ Route::middleware(['auth', UsuarioActivo::class])->group(function () {
         Route::get('/contable/plano-contable/{distribucion}/descargar', [PlanoContableController::class, 'exportarPlano'])->name('contable.plano-contable.descargar');
         Route::post('/contable/plano-contable/{distribucion}/aplicar', [PlanoContableController::class, 'aplicar'])->name('contable.plano-contable.aplicar');
         Route::post('/contable/plano-contable/{distribucion}/habilitar', [PlanoContableController::class, 'habilitar'])->name('contable.plano-contable.habilitar');
+        // Plano de MANO DE OBRA visible desde Contabilidad (asiento 14→61 de MO, aparte del de costos).
+        // Reutiliza el controlador de Operaciones; el permiso de Contabilidad se verifica en el controlador.
+        Route::get ('/contable/plano-mano-obra',         [\App\Http\Controllers\Operativo\DistribucionManoObraController::class, 'plano'])  ->name('contable.plano-mano-obra.descargar');
+        Route::post('/contable/plano-mano-obra/aplicar', [\App\Http\Controllers\Operativo\DistribucionManoObraController::class, 'aplicar'])->name('contable.plano-mano-obra.aplicar');
         Route::get   ('/contable/reclasificaciones',                    [PlanoReclasificacionController::class, 'index'])    ->name('contable.reclasificaciones.index');
         Route::get   ('/contable/reclasificaciones/{homologacion}',     [PlanoReclasificacionController::class, 'detalle'])  ->name('contable.reclasificaciones.detalle');
         Route::get   ('/contable/reclasificaciones/{homologacion}/plano',[PlanoReclasificacionController::class, 'descargar'])->name('contable.reclasificaciones.descargar');
