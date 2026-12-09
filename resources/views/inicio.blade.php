@@ -7,19 +7,22 @@
 <x-page-banner title="Tablero gerencial" icon="📈" badge="Mismo período ambos años">
     Comparativo Ene–{{ $nombreMesCorte }} · <b>{{ $anio1 }}</b> vs <b>{{ $anio2 }}</b>.
     <x-slot:actions>
-        <form method="GET" action="{{ route('dashboard') }}" style="display:flex;gap:8px;align-items:center">
-            <select name="anio1" style="padding:6px 12px;border:1px solid #E5E7EB;border-radius:8px;font-size:13px;background:white">
+        {{-- Comparador en tarjeta blanca: se lee claro sobre el banner y queda en una sola fila. --}}
+        <form method="GET" action="{{ route('dashboard') }}"
+              style="display:flex;align-items:center;gap:8px;background:#fff;border-radius:11px;padding:7px 9px;box-shadow:0 4px 14px rgba(0,0,0,.18)">
+            <span style="font-size:10px;color:#9CA3AF;text-transform:uppercase;letter-spacing:.04em;font-weight:700;margin:0 2px">Años</span>
+            <select name="anio1" style="padding:7px 10px;border:1px solid #D7DEE8;border-radius:9px;font-size:13px;background:#fff;color:#1B3F6E;font-weight:600;cursor:pointer">
                 @foreach($aniosDisponibles as $a)
                     <option value="{{ $a }}" {{ $a == $anio1 ? 'selected' : '' }}>{{ $a }}</option>
                 @endforeach
             </select>
-            <span style="color:#9CA3AF;font-size:12px;font-weight:500">VS</span>
-            <select name="anio2" style="padding:6px 12px;border:1px solid #E5E7EB;border-radius:8px;font-size:13px;background:white">
+            <span style="color:#9CA3AF;font-size:11px;font-weight:700">VS</span>
+            <select name="anio2" style="padding:7px 10px;border:1px solid #D7DEE8;border-radius:9px;font-size:13px;background:#fff;color:#1B3F6E;font-weight:600;cursor:pointer">
                 @foreach($aniosDisponibles as $a)
                     <option value="{{ $a }}" {{ $a == $anio2 ? 'selected' : '' }}>{{ $a }}</option>
                 @endforeach
             </select>
-            <button type="submit" style="padding:6px 16px;background:#1B3F6E;color:white;border:none;border-radius:8px;font-size:13px;cursor:pointer;font-weight:500">
+            <button type="submit" style="padding:8px 16px;background:#1B3F6E;color:#fff;border:none;border-radius:9px;font-size:13px;cursor:pointer;font-weight:700">
                 Comparar
             </button>
         </form>
