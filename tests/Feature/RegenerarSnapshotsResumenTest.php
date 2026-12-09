@@ -29,6 +29,8 @@ class RegenerarSnapshotsResumenTest extends TestCase
             'mes' => 7, 'anio' => 2026, 'departamento' => 'mantenimiento', 'tipo' => 'obras',
             'version' => 1, 'estado' => 'enviado', 'edicion_habilitada' => false, 'reemplazada' => false,
         ]);
+        // C-700 distribuida → va PARCIAL (así se contabiliza; una abierta no contaría).
+        \App\Models\ObraEstado::create(['codigo_proyecto' => 'C-700', 'estado' => 'parcial']);
         AplicacionCosto::create(['distribucion_id' => $dist->id, 'mes' => 7, 'anio' => 2026,
             'codigo_proyecto' => 'C-700', 'cuenta_14' => '14200105', 'cuenta_61' => '61300105',
             'categoria' => 'MAT', 'nombre' => 'c', 'monto_aplicar' => 600, 'es_provision' => false,

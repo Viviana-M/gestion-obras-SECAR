@@ -1548,6 +1548,9 @@ function ecDetDepto(dep){
         document.querySelectorAll('[id^="card-"]').forEach(c => {
             const cod = c.id.slice(5); const d = DATOS[cod]; if (!d) return;
             if ((d.dep || ecDepDe(cod)) !== dep) return;
+            // Solo cuentan (se llevan al costo) las cerradas/parciales. Las abiertas NO suman en el panel.
+            const estInp = document.getElementById('estado-inp-' + cod);
+            if ((estInp ? estInp.value : 'abierta') === 'abierta') return;
             c.querySelectorAll('input[data-tipo="aplicar"]').forEach(i => inv += soloDigitos(i.value));
             c.querySelectorAll('input[data-tipo="bolsa"]').forEach(i => otros += parseFloat(i.value || 0));
             mo += sumMoObra(cod); prov += Number(d.prov || 0);
@@ -1621,6 +1624,8 @@ function cambiarEstado(cod, val){
     const inp=document.getElementById('estado-inp-'+cod); if(inp) inp.value=val;
     const seg=document.getElementById('estado-seg-'+cod);
     if(seg) seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.estado===val));
+    // El panel "Estado del cierre" solo cuenta cerradas/parciales: al cambiar el estado se recalcula.
+    try { if (typeof actualizarEstadoCierre === 'function') actualizarEstadoCierre(); } catch(e){}
 }
 
 /* ===== Provisiones persistentes (se conservan cada mes hasta reversarlas) =====

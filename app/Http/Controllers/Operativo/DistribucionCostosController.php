@@ -2713,6 +2713,7 @@ class DistribucionCostosController extends Controller
             return false;
         };
 
+
         // CLAVE: el resumen de un mes pasado debe clasificar los costos con la homologación
         // que estaba vigente ENTONCES. Si usáramos la de hoy, cambiar una cuenta reclasificaría
         // retroactivamente informes ya entregados.
@@ -2730,6 +2731,19 @@ class DistribucionCostosController extends Controller
         };
 
         $ingresoMes = $this->sumaMes('Ingreso', $anio, $mes);
+
+        // Solo CUENTAN como "distribuido" (costo que se contabiliza 14→61) las obras CERRADAS o PARCIALES.
+        // Las ABIERTAS no (su reparto de otros costos es 14→14, no costo en cuenta 6). El estado efectivo
+        // es el mismo que muestra la pantalla: cierre contable → cuenta; estado manual (ObraEstado) → ese;
+        // sin estado manual → parcial si facturó este mes (ingreso), abierta si no.
+        $cerradasPC    = ProyectoCerrado::pluck('codigo_proyecto')->flip();
+        $estadoManualR = ObraEstado::pluck('estado', 'codigo_proyecto');
+        $contabiliza = function ($cod) use ($cerradasPC, $estadoManualR, $ingresoMes): bool {
+            if (isset($cerradasPC[$cod])) return true;
+            $e = $estadoManualR[$cod] ?? null;
+            if ($e !== null) return in_array((string) $e, ['parcial', 'cerrada', 'cerrada_total', 'cerrada_parcial'], true);
+            return abs((float) ($ingresoMes[$cod] ?? 0)) >= 0.5; // sin estado manual: parcial si facturó
+        };
 
         // Costo ya en cuenta 6, con el origen para separar base vs. ajuste contable (reverso).
         $costoC6Cat = RegistroFinanciero::where('cuenta_mayor', 'Costos aplicados')
@@ -2777,6 +2791,7 @@ class DistribucionCostosController extends Controller
         // 3) Costo que se aplica ahora (14 -> 6)
         foreach ($aplicar as $cod => $cuentas) {
             if (!$esDelDepto($cod)) continue;
+            if (!$contabiliza((string) $cod)) continue; // abiertas no cuentan (no se contabilizan)
             $tk = $this->tipoObra((string) $cod);
             if (!isset($tabla[$tk])) continue;
             foreach ($cuentas as $c14 => $monto) {
@@ -2810,6 +2825,7 @@ class DistribucionCostosController extends Controller
             }
             foreach ($asignBolsa as $cod => $porBolsa) {
                 if (!$esDelDepto($cod)) continue;
+                if (!$contabiliza((string) $cod)) continue; // abiertas no cuentan
                 $tk = $this->tipoObra((string) $cod);
                 if (!isset($tabla[$tk])) continue;
                 foreach ($porBolsa as $bolsa => $monto) {
@@ -2836,6 +2852,7 @@ class DistribucionCostosController extends Controller
         foreach (\App\Models\Provision::activasEn($mes, $anio)->get() as $p) {
             $cod = (string) $p->codigo_proyecto;
             if (!$esDelDepto($cod)) continue;
+            if (!$contabiliza($cod)) continue; // abiertas no cuentan
             $tk = $this->tipoObra($cod);
             if (!isset($tabla[$tk])) continue;
             $monto = (float) $p->monto;
@@ -2854,6 +2871,7 @@ class DistribucionCostosController extends Controller
         foreach ($this->manoObraDistribuidaPorObra($mes, $anio, $departamento) as $cod => $monto) {
             $cod = (string) $cod;
             if (!$esDelDepto($cod) || $monto == 0) continue;
+            if (!$contabiliza($cod)) continue; // abiertas no cuentan
             $tk = $this->tipoObra($cod);
             if (!isset($tabla[$tk])) continue;
             $tabla[$tk]['cat'][$CAT_DIST] += (float) $monto;
@@ -2908,6 +2926,18 @@ class DistribucionCostosController extends Controller
         $costo   = [];
         $det     = [];
 
+        // Solo cuentan (se contabilizan 14→61) las cerradas/parciales; las abiertas no entran en el
+        // desglose del panel (mismo criterio que construirResumen: estado manual, o parcial si facturó).
+        $cerradasPC    = ProyectoCerrado::pluck('codigo_proyecto')->flip();
+        $estadoManualR = ObraEstado::pluck('estado', 'codigo_proyecto');
+        $ingresoMesC   = $this->sumaMes('Ingreso', $anio, $mes);
+        $contabiliza = function ($cod) use ($cerradasPC, $estadoManualR, $ingresoMesC): bool {
+            if (isset($cerradasPC[$cod])) return true;
+            $e = $estadoManualR[$cod] ?? null;
+            if ($e !== null) return in_array((string) $e, ['parcial', 'cerrada', 'cerrada_total', 'cerrada_parcial'], true);
+            return abs((float) ($ingresoMesC[$cod] ?? 0)) >= 0.5;
+        };
+
         foreach (array_keys(DistribucionService::DEPARTAMENTOS) as $dep) {
             $prefijos = \App\Models\User::prefijosDeDepartamento($dep);
 
@@ -2927,6 +2957,7 @@ class DistribucionCostosController extends Controller
                     $cod = (string) $l->codigo_proyecto;
                     $m   = (float) $l->monto_aplicar;
                     if ($m <= 0 || ! $this->empiezaPorAlguno($cod, $prefijos)) continue;
+                    if (! $contabiliza($cod)) continue; // abiertas no cuentan
                     $c14 = (string) $l->cuenta_14;
                     $aplicarSaved[$cod][$c14] = ($aplicarSaved[$cod][$c14] ?? 0) + $m;
                     $l->origen_bolsa ? $otrosSaved += $m : $invSaved += $m;
@@ -2941,11 +2972,12 @@ class DistribucionCostosController extends Controller
 
             // Provisión y MO del depto (mismas fuentes que construirResumen), para el desglose.
             $provSaved = (float) \App\Models\Provision::activasEn($mes, $anio)->get()
-                ->filter(fn ($p) => $this->empiezaPorAlguno((string) $p->codigo_proyecto, $prefijos))
+                ->filter(fn ($p) => $this->empiezaPorAlguno((string) $p->codigo_proyecto, $prefijos)
+                    && $contabiliza((string) $p->codigo_proyecto))
                 ->sum('monto');
             $moSaved = 0.0;
             foreach ($this->manoObraDistribuidaPorObra($mes, $anio, $dep) as $cod => $m) {
-                if ($this->empiezaPorAlguno((string) $cod, $prefijos)) $moSaved += (float) $m;
+                if ($this->empiezaPorAlguno((string) $cod, $prefijos) && $contabiliza((string) $cod)) $moSaved += (float) $m;
             }
 
             // Base + ajustes = lo que NO se edita en vivo (costo ya en 6 + reversos de contabilidad).
