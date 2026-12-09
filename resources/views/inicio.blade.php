@@ -27,11 +27,23 @@
 </x-page-banner>
 
 {{-- KPI CARDS --}}
+@php
+    // Color tipo semáforo según si el cambio vs el año anterior es bueno (verde) o malo (rojo).
+    $sem = fn($ok) => $ok ? ['#16A34A', '#F0FDF4'] : ['#DC2626', '#FEF2F2'];   // [color, fondo]
+    $okIng = $totalIngreso2   >= $totalIngreso1;    // más ingreso = mejor
+    $okCos = $totalCosto2      <= $totalCosto1;      // menos costo = mejor
+    $okApl = $totalPorAplicar2 <= $totalPorAplicar1; // menos inventario en tránsito = mejor
+    $okMar = $margen2          >= $margen1;          // más margen = mejor
+    [$cIng, $bgIng] = $sem($okIng);
+    [$cCos, $bgCos] = $sem($okCos);
+    [$cApl, $bgApl] = $sem($okApl);
+    [$cMar, $bgMar] = $sem($okMar);
+@endphp
 <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:1rem">
 
-    <div style="background:white;border-radius:10px;padding:14px 16px;border:1px solid #E5E7EB;border-left:4px solid #1B3F6E">
+    <div style="background:{{ $bgIng }};border-radius:10px;padding:14px 16px;border:1px solid #E5E7EB;border-left:4px solid {{ $cIng }}">
         <div style="font-size:10px;color:#9CA3AF;text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px">Ingresos {{ $anio2 }}</div>
-        <div style="font-size:19px;font-weight:700;color:#1B3F6E">${{ number_format($totalIngreso2/1000000, 1) }}M</div>
+        <div style="font-size:19px;font-weight:700;color:{{ $cIng }}">${{ number_format($totalIngreso2/1000000, 1) }}M</div>
         <div style="font-size:11px;margin-top:4px;color:{{ $totalIngreso2 >= $totalIngreso1 ? '#16A34A' : '#DC2626' }}">
             {{ $totalIngreso2 >= $totalIngreso1 ? '▲' : '▼' }}
             {{ $totalIngreso1 > 0 ? number_format(abs(($totalIngreso2 - $totalIngreso1) / $totalIngreso1 * 100), 1) . '%' : '—' }}
@@ -39,9 +51,9 @@
         </div>
     </div>
 
-    <div style="background:white;border-radius:10px;padding:14px 16px;border:1px solid #E5E7EB;border-left:4px solid #DC2626">
+    <div style="background:{{ $bgCos }};border-radius:10px;padding:14px 16px;border:1px solid #E5E7EB;border-left:4px solid {{ $cCos }}">
         <div style="font-size:10px;color:#9CA3AF;text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px">Costo reconocido {{ $anio2 }}</div>
-        <div style="font-size:19px;font-weight:700;color:#DC2626">${{ number_format($totalCosto2/1000000, 1) }}M</div>
+        <div style="font-size:19px;font-weight:700;color:{{ $cCos }}">${{ number_format($totalCosto2/1000000, 1) }}M</div>
         <div style="font-size:11px;margin-top:4px;color:{{ $totalCosto2 <= $totalCosto1 ? '#16A34A' : '#DC2626' }}">
             {{ $totalCosto2 <= $totalCosto1 ? '▼' : '▲' }}
             {{ $totalCosto1 > 0 ? number_format(abs(($totalCosto2 - $totalCosto1) / $totalCosto1 * 100), 1) . '%' : '—' }}
@@ -49,9 +61,9 @@
         </div>
     </div>
 
-    <div style="background:white;border-radius:10px;padding:14px 16px;border:1px solid #E5E7EB;border-left:4px solid #D97706">
+    <div style="background:{{ $bgApl }};border-radius:10px;padding:14px 16px;border:1px solid #E5E7EB;border-left:4px solid {{ $cApl }}">
         <div style="font-size:10px;color:#9CA3AF;text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px">Inventario en tránsito {{ $anio2 }}</div>
-        <div style="font-size:19px;font-weight:700;color:#D97706">${{ number_format($totalPorAplicar2/1000000, 1) }}M</div>
+        <div style="font-size:19px;font-weight:700;color:{{ $cApl }}">${{ number_format($totalPorAplicar2/1000000, 1) }}M</div>
         <div style="font-size:11px;margin-top:4px;color:{{ $totalPorAplicar2 <= $totalPorAplicar1 ? '#16A34A' : '#DC2626' }}">
             {{ $totalPorAplicar2 <= $totalPorAplicar1 ? '▼' : '▲' }}
             {{ $totalPorAplicar1 > 0 ? number_format(abs(($totalPorAplicar2 - $totalPorAplicar1) / $totalPorAplicar1 * 100), 1) . '%' : '—' }}
@@ -59,9 +71,9 @@
         </div>
     </div>
 
-    <div style="background:{{ $margen2 >= 15 ? '#F0FDF4' : ($margen2 >= 5 ? '#FFFBEB' : '#FEF2F2') }};border-radius:10px;padding:14px 16px;border:1px solid #E5E7EB;border-left:4px solid {{ $margen2 >= 15 ? '#16A34A' : ($margen2 >= 5 ? '#D97706' : '#DC2626') }}">
+    <div style="background:{{ $bgMar }};border-radius:10px;padding:14px 16px;border:1px solid #E5E7EB;border-left:4px solid {{ $cMar }}">
         <div style="font-size:10px;color:#9CA3AF;text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px">Margen tras aplicar inventario {{ $anio2 }}</div>
-        <div style="font-size:19px;font-weight:700;color:{{ $margen2 >= 15 ? '#16A34A' : ($margen2 >= 5 ? '#D97706' : '#DC2626') }}">{{ $margen2 }}%</div>
+        <div style="font-size:19px;font-weight:700;color:{{ $cMar }}">{{ $margen2 }}%</div>
         <div style="font-size:9.5px;color:#9CA3AF;margin-top:1px">Descuenta ingreso − costo reconocido − inventario en tránsito</div>
         <div style="font-size:11px;margin-top:4px;color:{{ $margen2 >= $margen1 ? '#16A34A' : '#DC2626' }}">
             {{ $margen2 >= $margen1 ? '▲' : '▼' }}
