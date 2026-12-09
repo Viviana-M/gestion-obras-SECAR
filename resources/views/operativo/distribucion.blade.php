@@ -136,6 +136,12 @@
     </div>
 </x-filtros-panel>
 
+{{-- Ayuda: abre la guía rápida (tipo banco) de esta pantalla. También se abre sola la primera vez. --}}
+<div style="display:flex;justify-content:flex-end;margin-bottom:10px">
+    <button type="button" onclick="abrirGuiaDist()" title="Guía rápida de esta pantalla"
+            style="padding:7px 12px;background:#fff;border:1px solid #C7D2FE;color:#4338CA;border-radius:8px;font-size:12.5px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px">❔ ¿Cómo funciona esta pantalla?</button>
+</div>
+
 @if(!$edicionAbierta)
 <div style="background:#FEF9C3;border:1px solid #FDE68A;border-radius:8px;padding:9px 14px;font-size:12.5px;color:#854D0E;margin-bottom:1rem">
     🔒 <b>Mes en curso — solo lectura.</b> La edición se habilita cuando Contabilidad abra el cierre de este mes.
@@ -2515,6 +2521,48 @@ document.addEventListener('DOMContentLoaded', function(){
     window.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('resize', onScroll, { passive: true });
     marcarStuck();
+})();
+</script>
+
+{{-- ───────────────────────── Guía rápida (tipo banco) ─────────────────────────
+     Se abre sola la PRIMERA vez (localStorage) y con el botón «¿Cómo funciona esta pantalla?».
+     Explica las zonas clickeables donde la gente se pierde: abrir la OT, aplicar, bolsas, provisión
+     y el guardado/envío. --}}
+<div id="guia-dist-overlay" role="dialog" aria-modal="true" aria-labelledby="guia-dist-titulo"
+     style="display:none;position:fixed;inset:0;background:rgba(17,24,39,.55);z-index:90;align-items:center;justify-content:center;padding:18px">
+    <div style="background:#fff;border-radius:16px;max-width:540px;width:100%;padding:24px;box-shadow:0 20px 60px rgba(0,0,0,.3);max-height:90vh;overflow:auto">
+        <div style="font-size:34px;line-height:1;margin-bottom:8px">🧭</div>
+        <h2 id="guia-dist-titulo" style="font-size:18px;font-weight:800;color:#1B3F6E;margin:0 0 4px">Cómo repartir costos, paso a paso</h2>
+        <p style="font-size:13px;color:#6B7280;margin:0 0 14px">Esta pantalla reparte el <b>inventario en tránsito</b> de cada obra hacia su costo. Lo clave:</p>
+        <ol style="padding-left:18px;margin:0 0 16px;display:flex;flex-direction:column;gap:10px;font-size:13px;color:#374151;line-height:1.45">
+            <li><b>Elegí el período</b> arriba: departamento, mes y año. Si sos supervisor, tu departamento ya viene fijo.</li>
+            <li>Cada tarjeta es una <b>OT</b>. Tocá <b>«⊕ Distribuir costos»</b> para abrir su detalle: ahí es donde se reparte.</li>
+            <li>En <b>«a aplicar»</b> escribís cuánto inventario reconocés como costo. <b>«Aplicar todo el pendiente»</b> precarga el saldo completo y vos ajustás hacia abajo.</li>
+            <li>Las <b>bolsas de área</b> de arriba son el <b>origen</b> del costo: tocalas para ver el detalle por cuenta.</li>
+            <li><b>«+ Provisión»</b> registra un costo sin factura; se <b>arrastra cada mes</b> hasta que lo reverses.</li>
+            <li>Tu trabajo se <b>autoguarda</b> solo. Al terminar, abajo: <b>«💾 Guardar · generar plano»</b> lo envía a contabilidad.</li>
+            <li>Pueden trabajar <b>varias personas</b> el mismo mes: se guarda obra por obra y no se pisan entre sí.</li>
+        </ol>
+        <div style="display:flex;justify-content:flex-end">
+            <button type="button" onclick="cerrarGuiaDist()" style="padding:10px 20px;background:#1B3F6E;color:#fff;border:none;border-radius:9px;font-size:14px;font-weight:700;cursor:pointer">Entendido 👍</button>
+        </div>
+        <div style="font-size:11px;color:#9CA3AF;text-align:center;margin-top:10px">Podés volver a abrir esta guía con el botón <b>❔ ¿Cómo funciona esta pantalla?</b></div>
+    </div>
+</div>
+<script>
+(function () {
+    var KEY_GUIA = 'secar_distribucion_guia_v1';
+    var ov = document.getElementById('guia-dist-overlay');
+    window.abrirGuiaDist = function () { if (ov) ov.style.display = 'flex'; };
+    window.cerrarGuiaDist = function () {
+        if (ov) ov.style.display = 'none';
+        try { localStorage.setItem(KEY_GUIA, '1'); } catch (e) {}
+    };
+    // Primera vez: se abre sola.
+    try { if (!localStorage.getItem(KEY_GUIA)) window.abrirGuiaDist(); } catch (e) {}
+    // Cerrar con Escape o tocando el fondo.
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') window.cerrarGuiaDist(); });
+    if (ov) ov.addEventListener('click', function (e) { if (e.target === ov) window.cerrarGuiaDist(); });
 })();
 </script>
 @endsection
