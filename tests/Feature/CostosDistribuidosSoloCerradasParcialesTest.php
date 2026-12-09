@@ -52,4 +52,28 @@ class CostosDistribuidosSoloCerradasParcialesTest extends TestCase
         // Inventario distribuido de mantenimiento = solo C-PAR (1.000.000), NO incluye C-ABI (2.000.000).
         $this->assertEqualsWithDelta(1_000_000, (float) ($det['mantenimiento']['inventario'] ?? 0), 1);
     }
+
+    #[Test]
+    public function por_distribuir_es_el_saldo_1420_original_congelado(): void
+    {
+        // Cargo ORIGINAL de la 1420 por 5.000.000 (lo que hay por distribuir).
+        \App\Models\RegistroFinanciero::create([
+            'codigo_proyecto' => 'C-700', 'nombre_proyecto' => 'o', 'cuenta_contable' => '14200105',
+            'cuenta_mayor' => 'Costos por aplicar', 'estado_er' => -5_000_000, 'valor_debito' => 5_000_000,
+            'valor_credito' => 0, 'mes' => 7, 'anio' => 2026, 'origen' => 'biable',
+        ]);
+        // Una APLICACIÓN de plano que acredita la 1420 NO debe reducir el "por distribuir" (congelado).
+        \App\Models\RegistroFinanciero::create([
+            'codigo_proyecto' => 'C-700', 'nombre_proyecto' => 'o', 'cuenta_contable' => '14200105',
+            'cuenta_mayor' => 'Costos por aplicar', 'estado_er' => 2_000_000, 'valor_debito' => 0,
+            'valor_credito' => 2_000_000, 'mes' => 7, 'anio' => 2026, 'origen' => 'distribucion_plano',
+        ]);
+
+        $resp = $this->actingAs($this->operador())
+            ->get('/operativo/distribucion?mes=7&anio=2026&departamento=mantenimiento')
+            ->assertOk();
+
+        $pd = $resp->viewData('porDistribuirPorDepto');
+        $this->assertEqualsWithDelta(5_000_000, (float) ($pd['mantenimiento'] ?? 0), 1);
+    }
 }

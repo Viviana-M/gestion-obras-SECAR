@@ -639,7 +639,11 @@
             <b id="ec-ingreso" style="font-size:15px;font-weight:800;color:#1E2A38">$0</b>
         </div>
         <div class="ec-row" style="margin-bottom:5px">
-            <span style="font-size:12px;color:#6B7686;font-weight:600">Costos distribuidos</span>
+            <span style="font-size:12px;color:#6B7686;font-weight:600" title="Saldo de la cuenta 1420 a distribuir (inventario en tránsito + otros costos), acumulado al corte. Es el universo a distribuir; no cambia hasta que contabilidad aplica el plano.">Por distribuir</span>
+            <b id="ec-pordist" style="font-size:15px;font-weight:800;color:#854D0E">$0</b>
+        </div>
+        <div class="ec-row" style="margin-bottom:5px">
+            <span style="font-size:12px;color:#6B7686;font-weight:600" title="Lo que en efecto se lleva distribuido (solo cerradas/parciales), que suma hacia el plano.">Distribuido</span>
             <b id="ec-costo" style="font-size:15px;font-weight:800;color:#1B4C7A">$0</b>
         </div>
         <div style="border:1px solid #EEF1F6;border-radius:9px;padding:7px 10px;margin:4px 0 11px;background:#FBFCFE">
@@ -887,6 +891,7 @@ const BOLSAS = @json(collect($bolsas)->keyBy('codigo'));
 const EC_ING    = @json($ingresoPorDepto ?? new stdClass);
 const EC_COSTO  = @json($costoGuardadoPorDepto ?? new stdClass);
 const EC_DET    = @json($costoDetPorDepto ?? new stdClass);
+const EC_PORDIST= @json($porDistribuirPorDepto ?? new stdClass);   // "Por distribuir" (saldo 1420) por depto
 const EC_DEP    = @json($depEfectivo);                       // depto filtrado o null (admin: ambos)
 const EC_BLOQUEADO = @json((bool) ($bloqueado ?? false));    // versión enviada/congelada (solo lectura)
 const EC_LABELS = {mantenimiento:'Mantenimiento', instalaciones:'Instalaciones'};
@@ -1556,20 +1561,22 @@ function ecDetDepto(dep){
             mo += sumMoObra(cod); prov += Number(d.prov || 0);
         });
         const base = Number((EC_DET[dep] || {}).base || 0);
-        return { inv, otros, mo, prov, base, ingreso: Number(EC_ING[dep] || 0), costo: inv + otros + mo + prov + base };
+        return { inv, otros, mo, prov, base, pordist: Number((EC_PORDIST || {})[dep] || 0),
+                 ingreso: Number(EC_ING[dep] || 0), costo: inv + otros + mo + prov + base };
     }
     // Guardado (depto que no se edita en esta pantalla): su desglose y total ya calculados.
     const d = EC_DET[dep] || {};
     return { inv:+d.inventario||0, otros:+d.otros||0, mo:+d.mano_obra||0, prov:+d.provision||0, base:+d.base||0,
+             pordist: Number((EC_PORDIST || {})[dep] || 0),
              ingreso: Number(EC_ING[dep] || 0), costo: Number(EC_COSTO[dep] || 0) };
 }
 
 function ecDatos(scope){
     if (scope === 'dep' && EC_DEP) return ecDetDepto(EC_DEP);
-    const acc = { inv:0, otros:0, mo:0, prov:0, base:0, ingreso:0, costo:0 };
+    const acc = { inv:0, otros:0, mo:0, prov:0, base:0, pordist:0, ingreso:0, costo:0 };
     Object.keys(EC_LABELS).forEach(dep => {
         const x = ecDetDepto(dep);
-        acc.inv+=x.inv; acc.otros+=x.otros; acc.mo+=x.mo; acc.prov+=x.prov; acc.base+=x.base;
+        acc.inv+=x.inv; acc.otros+=x.otros; acc.mo+=x.mo; acc.prov+=x.prov; acc.base+=x.base; acc.pordist+=x.pordist;
         acc.ingreso+=x.ingreso; acc.costo+=x.costo;
     });
     return acc;
@@ -1579,7 +1586,7 @@ function actualizarEstadoCierre(){
     const panel = document.getElementById('estado-cierre-panel'); if (!panel) return;
     const x = ecDatos(ecScope);
     const set = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = fmt(v); };
-    set('ec-ingreso', x.ingreso); set('ec-costo', x.costo);
+    set('ec-ingreso', x.ingreso); set('ec-pordist', x.pordist); set('ec-costo', x.costo);
     set('ec-inv', x.inv); set('ec-otros', x.otros); set('ec-mo', x.mo); set('ec-prov', x.prov);
     const baseRow = document.getElementById('ec-base-row');
     if (baseRow) baseRow.style.display = Math.abs(x.base) > 0.5 ? '' : 'none';
