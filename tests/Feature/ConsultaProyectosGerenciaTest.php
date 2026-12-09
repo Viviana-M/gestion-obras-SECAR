@@ -698,6 +698,26 @@ class ConsultaProyectosGerenciaTest extends TestCase
     }
 
     #[Test]
+    public function margen_incluye_las_parciales_sin_saldo_por_distribuir(): void
+    {
+        $u = $this->gerente();
+        $this->homolog('14200105', 'EQU-MAT-SUM');
+        // Garantía PARCIAL ya distribuida: sin saldo 1420 pendiente, pero con ingreso/costo del mes.
+        ObraEstado::create(['codigo_proyecto' => 'C-PARC', 'estado' => 'parcial', 'user_id' => $u->id]);
+        $this->ingreso('C-PARC', 500000, 10, 2026);
+        $this->costo('C-PARC', '14200105', 200000, 10, 2026);
+        FichaProyecto::create(['codigo_proyecto' => 'C-PARC', 'nombre_obra' => 'Garantía parcial']);
+
+        $o = collect($this->actingAs($u)
+            ->get(route('financiero.proyectos', ['mes' => 10, 'anio' => 2026]))->viewData('obras'))
+            ->firstWhere('codigo', 'C-PARC');
+
+        $this->assertNotNull($o, 'La parcial sin saldo por distribuir debe aparecer en Margen por proyecto');
+        $this->assertSame('parcial', $o['estado_obra']);
+        $this->assertEqualsWithDelta(500000, $o['ingreso'], 1);
+    }
+
+    #[Test]
     public function el_excel_incluye_las_columnas_del_mes(): void
     {
         $this->homolog('14200105', 'EQU-MAT-SUM');

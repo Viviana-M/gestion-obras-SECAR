@@ -275,6 +275,13 @@ class ConsultaProyectosController extends Controller
         } else {
             // Margen por proyecto: proyectos con saldo por distribuir al corte = "abiertos a ese mes".
             $codigos = $this->svc->codigosConSaldoPorDistribuir($anio, $mes);
+            // Incluir también las PARCIALES marcadas por el operador aunque ya no tengan saldo por
+            // distribuir (p. ej. una garantía parcial que ya distribuyó todo): una parcial pertenece a
+            // "Margen por proyecto" (abiertas/parciales), no a "Proyectos cerrados". Las que además estén
+            // cerradas contablemente se descartan más abajo con el filtro de cerradas.
+            $parciales = ObraEstado::whereIn('estado', ['parcial', 'cerrada_parcial'])
+                ->pluck('codigo_proyecto')->all();
+            $codigos = array_values(array_unique(array_merge($codigos, $parciales)));
         }
 
         // Esquema P&L (ingreso/costos) ACUMULADO al corte: el margen real de cada obra a la fecha
