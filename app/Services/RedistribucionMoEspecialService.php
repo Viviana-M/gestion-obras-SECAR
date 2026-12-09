@@ -577,6 +577,9 @@ class RedistribucionMoEspecialService
             'pend_cruza' => 0, 'pend_cruza_monto' => 0.0,
             'pend_nocruza' => 0, 'pend_nocruza_monto' => 0.0, 'ejemplos_nocruza' => [],
             'a_favor' => 0, 'a_favor_monto' => 0.0, 'ejemplos_favor' => [],
+            // Mismo cálculo pero ACUMULADO al corte (meses anteriores + el mes): para detectar que el
+            // salario de apoyo EXISTA y cruce, pero no en el mes exacto que toma el reverso.
+            'cruza_acum' => 0, 'cruza_acum_monto' => 0.0,
         ];
 
         if (empty($bolsas) || empty($cuentasMO)) {
@@ -608,6 +611,26 @@ class RedistribucionMoEspecialService
                 }
             }
         }
+
+        // Pendiente que CRUZA, pero acumulado al corte (≤ mes/anio): si esto trae algo y el mes exacto
+        // no, el salario de apoyo está en meses anteriores (no se corrió el reverso en su momento) o la
+        // nómina del mes entró con otro período.
+        $filasAcum = RegistroFinanciero::where('cuenta_mayor', 'Costos por aplicar')
+            ->whereIn('cuenta_contable', $cuentasMO)
+            ->whereIn('codigo_proyecto', $bolsas)
+            ->where(function ($q) use ($anio, $mes) {
+                $q->where('anio', '<', $anio)
+                  ->orWhere(fn ($q2) => $q2->where('anio', $anio)->where('mes', '<=', $mes));
+            })
+            ->selectRaw('tercero_dcto, razon_social, SUM(estado_er) as saldo')
+            ->groupBy('tercero_dcto', 'razon_social')
+            ->get();
+        foreach ($filasAcum as $r) {
+            $saldo = (float) $r->saldo;
+            if ($saldo < -0.005 && $this->cruzar($r->tercero_dcto, $r->razon_social, $porCed, $porNom) !== null) {
+                $d['cruza_acum']++; $d['cruza_acum_monto'] += abs($saldo);
+            }
+        }
         return $d;
     }
 
@@ -633,6 +656,10 @@ class RedistribucionMoEspecialService
             return "En $per las líneas de MO de apoyo tienen SALDO A FAVOR (positivo) por {$fmt($d['a_favor_monto'])}$ej, no costo pendiente. El reverso solo reclasifica costo pendiente (saldo negativo): no hay nada que reversar. Revisa si ese saldo contrario ya se reversó o cómo entró al cierre.";
         }
         if ($d['pend_cruza'] === 0 && $d['pend_nocruza'] === 0 && $d['a_favor'] === 0) {
+            // El salario de apoyo SÍ existe y cruza, pero acumulado (no en el mes exacto que toma el reverso).
+            if ($d['cruza_acum'] > 0) {
+                return "El personal de apoyo tiene salario pendiente por {$fmt($d['cruza_acum_monto'])} ACUMULADO al corte, pero NADA en el mes $per exacto (el reverso solo toma el mes). Suele pasar cuando la nómina del mes entró con fecha/período de otro mes, o cuando no se corrió el reverso de los meses anteriores. Revisa el período con que se cargó la MO de apoyo de $per.";
+            }
             if ($d['aportes'] > 0) {
                 return "La PILA de $per está cargada ({$d['aportes']} aportes, {$fmt($d['aportes_monto'])}), pero NO hay salario (MO) del personal de apoyo en las bolsas ese mes. Sin salario, la seguridad social no tiene dónde ubicarse: revisa que el cierre de $per haya cargado la mano de obra de apoyo.";
             }

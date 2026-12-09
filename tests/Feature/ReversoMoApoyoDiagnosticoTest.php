@@ -88,6 +88,24 @@ class ReversoMoApoyoDiagnosticoTest extends TestCase
     }
 
     #[Test]
+    public function salario_acumulado_de_meses_anteriores_pero_no_del_mes_lo_dice(): void
+    {
+        // Arley está en el maestro y tiene salario pendiente, pero cargado en SEPTIEMBRE (mes 9), no en
+        // octubre (mes 10). El reverso toma solo el mes exacto → octubre sale vacío, pero acumulado SÍ hay.
+        ManoObraDirecta::create(['cedula' => '94043151', 'nombre' => 'Arley Valencia Villabona', 'activo' => true]);
+        RegistroFinanciero::create([
+            'codigo_proyecto' => 'MTO00099', 'nombre_proyecto' => 'Mantenimiento administración',
+            'cuenta_contable' => '14200506', 'cuenta_mayor' => 'Costos por aplicar',
+            'tercero_dcto' => '94043151', 'razon_social' => 'VALENCIA VILLABONA ARLEY',
+            'estado_er' => -1035000, 'valor_debito' => 0, 'valor_credito' => 0, 'mes' => 9, 'anio' => 2026,
+        ]);
+
+        $msg = $this->svc()->razonReversoVacio($this->mes, $this->anio);
+        $this->assertStringContainsString('ACUMULADO al corte', $msg);
+        $this->assertStringContainsString('NADA en el mes 10/2026', $msg);
+    }
+
+    #[Test]
     public function el_diagnostico_cuenta_bien_las_lineas(): void
     {
         ManoObraDirecta::create(['cedula' => '94043151', 'nombre' => 'Arley Valencia Villabona', 'activo' => true]);
