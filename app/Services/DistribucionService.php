@@ -43,6 +43,37 @@ class DistribucionService
     public const ESTRUCTURAS_MO = ['MOI', 'MOE', 'MOFIJAOPER'];
 
     /**
+     * Caché POR REQUEST (el servicio se instancia por request): memoiza derivaciones caras de MO/bolsas
+     * que se recalculan varias veces con los mismos argumentos durante una carga de "Distribución de costos".
+     */
+    private array $memo = [];
+
+    /** Memoiza manoObraDirectaPorPersona por (codigos, anio, mes, departamento) durante el request. */
+    public function manoObraDirectaPorPersona(array $codigos, int $anio, int $mes, ?string $departamento = null): array
+    {
+        $k = 'modp|'.md5(json_encode([array_values($codigos), $anio, $mes, $departamento]));
+        return $this->memo[$k] ??= $this->manoObraDirectaPorPersonaRaw($codigos, $anio, $mes, $departamento);
+    }
+
+    /**
+     * Memoiza detalleBolsaTerceros por (codigos, periodo, anio, mes, vista). El parámetro de salida
+     * $extraido se cachea junto al resultado y se restituye en cada llamada.
+     */
+    public function detalleBolsaTerceros(array $codigos, int $periodo, int $anio, int $mes, string $vista = 'todo', ?array &$extraido = null): array
+    {
+        $k = 'dbt|'.md5(json_encode([array_values($codigos), $periodo, $anio, $mes, $vista]));
+        if (! array_key_exists($k, $this->memo)) {
+            $ext = [];
+            $res = $this->detalleBolsaTercerosRaw($codigos, $periodo, $anio, $mes, $vista, $ext);
+            $this->memo[$k] = ['res' => $res, 'ext' => $ext];
+        }
+        if ($extraido !== null) {
+            $extraido = $this->memo[$k]['ext'];
+        }
+        return $this->memo[$k]['res'];
+    }
+
+    /**
      * MANO DE OBRA DIRECTA a distribuir, por PERSONA (solo el maestro "Mano de obra directa",
      * TerceroManoObra). Reutiliza el MISMO cruce por cédula del plano de MO de apoyo
      * (RedistribucionMoEspecialService::costoPorPersona) para armar el costo completo del período de
@@ -56,7 +87,7 @@ class DistribucionService
      *
      * @return array<string, array{cedula:string,doc:string,nombre:string,total:float,buckets:array<int,array{un:string,cuenta:string,monto:float,tipo:string,tercero:string}>}>
      */
-    public function manoObraDirectaPorPersona(array $codigos, int $anio, int $mes, ?string $departamento = null): array
+    private function manoObraDirectaPorPersonaRaw(array $codigos, int $anio, int $mes, ?string $departamento = null): array
     {
         if (empty($codigos)) {
             return [];
@@ -648,7 +679,7 @@ class DistribucionService
      *
      * @return array<string, array<int, array<string,mixed>>>  [un_codigo => líneas]
      */
-    public function detalleBolsaTerceros(array $codigos, int $periodo, int $anio, int $mes, string $vista = 'todo', ?array &$extraido = null): array
+    private function detalleBolsaTercerosRaw(array $codigos, int $periodo, int $anio, int $mes, string $vista = 'todo', ?array &$extraido = null): array
     {
         if (empty($codigos)) {
             if ($extraido !== null) { $extraido = []; }
@@ -756,6 +787,12 @@ class DistribucionService
             ];
         }
 
+        // "A distribuir"/observaciones guardados (BolsaMonto): se cargan TODOS de una vez y se agrupan por
+        // (UN, cuenta), en vez de una consulta por cada (UN, cuenta) dentro del loop (antes era N+1).
+        $bolsaMontos = BolsaMonto::where('mes', $mes)->where('anio', $anio)
+            ->whereIn('un_codigo', $codigos)->get()
+            ->groupBy(fn ($m) => (string) $m->un_codigo.'|'.(string) $m->cuenta_14);
+
         $out = [];
         foreach ($porCuenta as $terceros) {
             $this->cruzarFifo($terceros); // reatribuye el neto: los negativos consumen FIFO los positivos más antiguos
@@ -765,8 +802,7 @@ class DistribucionService
             $nombreCuenta = $h->nombre ?? $terceros[0]['descripcion'];
 
             // "A distribuir"/observaciones guardados por (UN, cuenta, tercero, DOCUMENTO). Default: el saldo.
-            $guardados = BolsaMonto::where('mes', $mes)->where('anio', $anio)
-                ->where('un_codigo', $un)->where('cuenta_14', $cuenta)->get()
+            $guardados = ($bolsaMontos[$un.'|'.$cuenta] ?? collect())
                 ->keyBy(fn ($m) => (string) $m->tercero.'∷'.(string) $m->documento);
 
             foreach ($terceros as $t) {
