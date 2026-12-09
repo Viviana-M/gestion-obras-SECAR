@@ -393,7 +393,7 @@
                 ⚠ <b>{{ $alertas }}</b> cuenta(s) con <b>reversado de más</b> (neto negativo): revisar con contabilidad. Se muestran como alerta y no se distribuyen.
             </div>
             @endif
-            <form method="POST" action="{{ route('operativo.distribucion.bolsa-montos') }}">
+            <form method="POST" action="{{ route('operativo.distribucion.bolsa-montos') }}" data-bolsa-montos="1" id="form-bm-{{ $b['codigo'] }}">
                 @csrf
                 <input type="hidden" name="mes" value="{{ $mes }}">
                 <input type="hidden" name="anio" value="{{ $anio }}">
@@ -524,10 +524,18 @@
                 <div style="padding:7px 12px;font-size:11px;color:#92400E;background:#FEF9C3;border-top:1px solid #FDE68A">
                     🔒 Para editar el "a distribuir" y las observaciones, Contabilidad debe <b>abrir el cierre</b> de este mes.
                 </div>
+                @else
+                {{-- Guardado propio de los montos "A distribuir"/observaciones de Otros costos. Va por AJAX
+                     (sin recargar) para no perder lo editado en las obras. El guardado global de la barra
+                     inferior NO incluye estos inputs (viven en este formulario), por eso tienen su guardado. --}}
+                <div style="padding:10px 12px;border-top:1px solid #EEF1F4;display:flex;justify-content:flex-end;gap:12px;align-items:center">
+                    <span id="bm-status-{{ $b['codigo'] }}" style="font-size:12px;color:#6B7686"></span>
+                    <button type="button" onclick="guardarBolsaMontos(this)" data-bolsa="{{ $b['codigo'] }}"
+                        style="padding:8px 16px;background:#1B3F6E;color:#fff;border:none;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer">
+                        Guardar “A distribuir” de Otros costos
+                    </button>
+                </div>
                 @endunless
-                {{-- El guardado por bolsa se retiró (duplicaba el guardado global). El único punto de
-                     guardado es "Guardar distribución · generar plano" de la barra inferior. La
-                     trazabilidad (versiones, guardado_por/enviado_por, autorizaciones) no cambia. --}}
             </form>
         </div>
         @endforeach
@@ -1076,6 +1084,37 @@ function bolsaDetTotales(code){
     set('bolsa-disp-'+code, d);
     const bar = document.getElementById('bolsa-bar-'+code);
     if (bar) bar.style.width = Math.min(100, s > 0 ? Math.round(d / s * 100) : 0) + '%';
+}
+
+// Guarda los montos "A distribuir"/observaciones de Otros costos de ESTA bolsa, por AJAX y SIN recargar
+// (para no perder lo editado en las obras). El controlador persiste en BolsaMonto, que es de donde el
+// detalle (pantalla y Excel) vuelve a leer el "A distribuir".
+function guardarBolsaMontos(btn){
+    const form = btn.closest('form');
+    if (!form) return;
+    const code = btn.dataset.bolsa || '';
+    const status = document.getElementById('bm-status-' + code);
+    const prev = btn.textContent;
+    btn.disabled = true; btn.textContent = 'Guardando…';
+    if (status) { status.textContent = ''; status.style.color = '#6B7686'; }
+    fetch(form.action, {
+        method: 'POST',
+        headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
+        body: new FormData(form),
+        credentials: 'same-origin',
+    }).then(async r => {
+        let j = null; try { j = await r.json(); } catch (e) {}
+        if (!r.ok || (j && j.ok === false)) throw new Error((j && j.error) || 'No se pudo guardar.');
+        return j;
+    }).then(j => {
+        if (status) { status.textContent = '✔ Guardado' + (j && j.n ? ' (' + j.n + ' líneas)' : ''); status.style.color = '#15803D'; }
+        try { if (typeof mostrarToast === 'function') mostrarToast('✔ Montos a distribuir guardados', 'ok'); } catch (e) {}
+        // Ya quedó en la BD: quita el resalte de "tocada" de las celdas de esta bolsa.
+        form.querySelectorAll('input[data-tipo="bolsamonto"]').forEach(i => i.classList && i.classList.remove('celda-tocada'));
+    }).catch(err => {
+        if (status) { status.textContent = '⚠ ' + (err.message || 'No se pudo guardar'); status.style.color = '#B45309'; }
+        try { if (typeof mostrarToast === 'function') mostrarToast('No se pudo guardar: ' + (err.message || ''), 'error'); } catch (e) {}
+    }).finally(() => { btn.disabled = false; btn.textContent = prev; });
 }
 
 // Solo dígitos de un valor con formato (ej. "1.500.000" → 1500000).

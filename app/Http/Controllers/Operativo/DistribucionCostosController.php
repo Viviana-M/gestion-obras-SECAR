@@ -1245,8 +1245,10 @@ class DistribucionCostosController extends Controller
         $mes  = (int) $request->input('mes');
         $anio = (int) $request->input('anio');
         if (! CierrePeriodo::estaAbierto($mes, $anio)) {
-            return back()->with('error',
-                'El cierre de '.$mes.'/'.$anio.' no está abierto: no puedes editar los montos a distribuir.');
+            $m = 'El cierre de '.$mes.'/'.$anio.' no está abierto: no puedes editar los montos a distribuir.';
+            return ($request->expectsJson() || $request->ajax())
+                ? response()->json(['ok' => false, 'error' => $m], 422)
+                : back()->with('error', $m);
         }
 
         $montos   = (array) $request->input('monto', []);   // ["UN|cuenta|tercero|documento" => valor]
@@ -1311,7 +1313,11 @@ class DistribucionCostosController extends Controller
             );
         }
 
-        return back()->with('success', "Montos a distribuir actualizados ({$n} líneas). Se guardó en Mis distribuciones → Otros costos.");
+        $msg = "Montos a distribuir actualizados ({$n} líneas). Se guardó en Mis distribuciones → Otros costos.";
+        if ($request->expectsJson() || $request->ajax()) {
+            return response()->json(['ok' => true, 'n' => $n, 'msg' => $msg]);
+        }
+        return back()->with('success', $msg);
     }
 
     /**
