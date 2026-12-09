@@ -79,6 +79,22 @@ class ProvisionTest extends TestCase
     }
 
     #[Test]
+    public function una_obra_solo_con_provision_arrastrada_aparece_igual(): void
+    {
+        // La obra NO tiene saldo 1420, ni ingreso, ni ficha: su ÚNICA actividad es una provisión
+        // registrada en junio. En julio debe aparecer igual, para poder verla y reversarla.
+        Provision::create(['codigo_proyecto' => 'MO4777', 'departamento' => 'mantenimiento',
+            'cuenta_14' => '14200530', 'cuenta_26' => '26050604', 'monto' => 600000,
+            'descripcion' => 'Solo provisión', 'mes' => 6, 'anio' => 2026, 'estado' => 'activa']);
+
+        $this->actingAs($this->operador())
+            ->get('/operativo/distribucion?mes=7&anio=2026&departamento=mantenimiento')
+            ->assertStatus(200)
+            ->assertSee('id="card-MO4777"', false)
+            ->assertSee('activa desde 06/2026', false);
+    }
+
+    #[Test]
     public function reversar_marca_la_provision_como_reversada(): void
     {
         $prov = Provision::create(['codigo_proyecto' => 'MO4501', 'departamento' => 'mantenimiento',

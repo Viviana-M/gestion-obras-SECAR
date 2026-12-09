@@ -554,6 +554,21 @@ class DistribucionCostosController extends Controller
         $periodosEnviadosAny = \App\Models\Distribucion::where('estado', 'enviado')
             ->get(['mes', 'anio'])->mapWithKeys(fn ($d) => [$d->mes.'|'.$d->anio => true])->all();
 
+        // Obras con PROVISIÓN formal activa arrastrada (cuenta 26) que aún no estén en la lista: deben
+        // verse aunque no tengan saldo 1420, ingreso ni ficha, porque su única "actividad" del mes puede
+        // ser justo esa provisión que se arrastra desde un mes anterior y hay que seguir mostrando (hasta
+        // reversarla). Se omiten las bolsas (UN) y las bolsas de apoyo; las cerradas caen luego en el
+        // filtro, como el resto. (El plano/resumen ya re-incluye las provisiones vía Provision::activasEn.)
+        foreach ($provisionesPorObra->keys() as $codProv) {
+            $codProv = (string) $codProv;
+            if ($codProv === '' || isset($obras[$codProv])) continue;
+            if (isset($bolsaCodigos[$codProv]) || in_array($codProv, self::BOLSAS_APOYO_EXCLUIDAS, true)) continue;
+            $obras[$codProv] = $this->nuevaObra(
+                $codProv, $fichas[$codProv]->nombre_obra ?? $codProv, $cerradas, $estadosObra, $fichas,
+                $ingresoMes, $ingresoAcum, $costoAplMes, $costoAplAcum
+            );
+        }
+
         foreach ($obras as $cod => &$o) {
             $o['provisiones'] = [];
             $g = $guardado[$cod] ?? collect();
