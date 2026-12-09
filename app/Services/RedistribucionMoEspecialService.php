@@ -546,4 +546,94 @@ class RedistribucionMoEspecialService
         usort($sin, fn ($a, $b) => $b['monto'] <=> $a['monto']);
         return array_values($sin);
     }
+
+    /**
+     * Diagnóstico de por qué el reverso de MO de apoyo puede salir vacío en un período. Mira las
+     * líneas de MO (cuentas de la lista) del personal de apoyo en las bolsas y las clasifica:
+     *   - pendientes (saldo < 0): las que el reverso SÍ procesa; se separa cuántas cruzan con el maestro.
+     *   - a favor (saldo > 0): saldos contrarios que el reverso NO toma (necesitan revisión, no reverso).
+     * Además cuenta los aportes de la PILA del mes. Sirve para dar un mensaje de error que explique la causa.
+     *
+     * @return array{maestro:int,aportes:int,aportes_monto:float,pend_cruza:int,pend_cruza_monto:float,
+     *               pend_nocruza:int,pend_nocruza_monto:float,ejemplos_nocruza:array,a_favor:int,
+     *               a_favor_monto:float,ejemplos_favor:array}
+     */
+    public function diagnostico(int $mes, int $anio): array
+    {
+        $maestro = ManoObraDirecta::where('activo', true)->get();
+        [$porCed, $porNom] = $this->indicesMaestro($maestro);
+        $bolsas    = UnBolsa::codigos();
+        $cuentasMO = $this->cuentasMO($mes, $anio);
+
+        $d = [
+            'maestro' => $maestro->count(),
+            'aportes' => (int) AutoliquidacionAporte::where('mes', $mes)->where('anio', $anio)->count(),
+            'aportes_monto' => (float) AutoliquidacionAporte::where('mes', $mes)->where('anio', $anio)->sum('aporte_empresa'),
+            'pend_cruza' => 0, 'pend_cruza_monto' => 0.0,
+            'pend_nocruza' => 0, 'pend_nocruza_monto' => 0.0, 'ejemplos_nocruza' => [],
+            'a_favor' => 0, 'a_favor_monto' => 0.0, 'ejemplos_favor' => [],
+        ];
+
+        if (empty($bolsas) || empty($cuentasMO)) {
+            return $d;
+        }
+
+        $filas = RegistroFinanciero::where('cuenta_mayor', 'Costos por aplicar')
+            ->whereIn('cuenta_contable', $cuentasMO)
+            ->whereIn('codigo_proyecto', $bolsas)
+            ->where('mes', $mes)->where('anio', $anio)
+            ->selectRaw('tercero_dcto, razon_social, SUM(estado_er) as saldo')
+            ->groupBy('tercero_dcto', 'razon_social')
+            ->get();
+
+        foreach ($filas as $r) {
+            $saldo = (float) $r->saldo;
+            $nom = trim((string) $r->razon_social) ?: trim((string) $r->tercero_dcto);
+            if ($saldo > 0.005) {
+                // Saldo a favor (contrario): el reverso NO lo procesa (solo toma costo pendiente, negativo).
+                $d['a_favor']++; $d['a_favor_monto'] += $saldo;
+                if (count($d['ejemplos_favor']) < 4) $d['ejemplos_favor'][] = $nom;
+            } elseif ($saldo < -0.005) {
+                $m = abs($saldo);
+                if ($this->cruzar($r->tercero_dcto, $r->razon_social, $porCed, $porNom) !== null) {
+                    $d['pend_cruza']++; $d['pend_cruza_monto'] += $m;
+                } else {
+                    $d['pend_nocruza']++; $d['pend_nocruza_monto'] += $m;
+                    if (count($d['ejemplos_nocruza']) < 4) $d['ejemplos_nocruza'][] = $nom;
+                }
+            }
+        }
+        return $d;
+    }
+
+    /**
+     * Mensaje que explica POR QUÉ el reverso salió vacío en el período, a partir del diagnóstico.
+     * Pensado para mostrarlo al usuario en lugar del genérico "No hay mano de obra…".
+     */
+    public function razonReversoVacio(int $mes, int $anio): string
+    {
+        $d   = $this->diagnostico($mes, $anio);
+        $per = sprintf('%02d/%d', $mes, $anio);
+        $fmt = fn ($n) => '$'.number_format((float) $n, 0, ',', '.');
+
+        if ($d['maestro'] === 0) {
+            return "No hay personal de apoyo activo en el maestro «Mano de obra de apoyo». Agrégalo para poder reclasificar ($per).";
+        }
+        if ($d['pend_nocruza'] > 0 && $d['pend_cruza'] === 0) {
+            $ej = $d['ejemplos_nocruza'] ? ' (ej.: '.implode('; ', $d['ejemplos_nocruza']).')' : '';
+            return "En $per hay salario de MO de apoyo por {$fmt($d['pend_nocruza_monto'])} en {$d['pend_nocruza']} tercero(s) que NO cruzan con el maestro de personal de apoyo$ej. Agrégalos o corrige la cédula/nombre en «Mano de obra de apoyo» y vuelve a intentar.";
+        }
+        if ($d['a_favor'] > 0 && $d['pend_cruza'] === 0 && $d['pend_nocruza'] === 0) {
+            $ej = $d['ejemplos_favor'] ? ' (ej.: '.implode('; ', $d['ejemplos_favor']).')' : '';
+            return "En $per las líneas de MO de apoyo tienen SALDO A FAVOR (positivo) por {$fmt($d['a_favor_monto'])}$ej, no costo pendiente. El reverso solo reclasifica costo pendiente (saldo negativo): no hay nada que reversar. Revisa si ese saldo contrario ya se reversó o cómo entró al cierre.";
+        }
+        if ($d['pend_cruza'] === 0 && $d['pend_nocruza'] === 0 && $d['a_favor'] === 0) {
+            if ($d['aportes'] > 0) {
+                return "La PILA de $per está cargada ({$d['aportes']} aportes, {$fmt($d['aportes_monto'])}), pero NO hay salario (MO) del personal de apoyo en las bolsas ese mes. Sin salario, la seguridad social no tiene dónde ubicarse: revisa que el cierre de $per haya cargado la mano de obra de apoyo.";
+            }
+            return "Para $per no hay cargada la mano de obra de apoyo (ni la PILA). Carga el cierre y la autoliquidación de ese mes.";
+        }
+        // Caso raro: hay pendiente que cruza pero igual quedó vacío (p. ej. ya se reversó todo).
+        return "No hay mano de obra de estas personas por reversar en $per (puede que el reverso ya se haya aplicado: revísalo en «Planos aplicados»).";
+    }
 }

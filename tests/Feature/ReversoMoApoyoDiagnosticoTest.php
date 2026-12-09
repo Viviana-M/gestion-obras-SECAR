@@ -1,0 +1,104 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\AutoliquidacionAporte;
+use App\Models\ManoObraDirecta;
+use App\Models\RegistroFinanciero;
+use App\Services\RedistribucionMoEspecialService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use PHPUnit\Framework\Attributes\Test;
+use Tests\TestCase;
+
+/**
+ * Diagnóstico del reverso de MO de apoyo (14→61): cuando sale vacío, el mensaje debe explicar la CAUSA
+ * (terceros que no cruzan, saldo a favor, sin salario, PILA sin MO) en vez del genérico "no hay mano de
+ * obra". Caso real: Arley Valencia (94043151) con SUELDOS/CESANTIAS en MTO00099.
+ */
+class ReversoMoApoyoDiagnosticoTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private int $mes = 10;
+    private int $anio = 2026;
+
+    private function svc(): RedistribucionMoEspecialService
+    {
+        return new RedistribucionMoEspecialService();
+    }
+
+    /** Línea de MO (salario) de una persona en la bolsa de apoyo MTO00099. $saldo negativo = costo pendiente. */
+    private function salario(string $ced, string $nombre, string $cuenta14, float $saldo): void
+    {
+        RegistroFinanciero::create([
+            'codigo_proyecto' => 'MTO00099', 'nombre_proyecto' => 'Mantenimiento administración',
+            'cuenta_contable' => $cuenta14, 'cuenta_mayor' => 'Costos por aplicar',
+            'tercero_dcto' => $ced, 'razon_social' => $nombre,
+            'estado_er' => $saldo, 'valor_debito' => 0, 'valor_credito' => 0,
+            'mes' => $this->mes, 'anio' => $this->anio,
+        ]);
+    }
+
+    #[Test]
+    public function sin_personal_de_apoyo_en_el_maestro_lo_dice(): void
+    {
+        $msg = $this->svc()->razonReversoVacio($this->mes, $this->anio);
+        $this->assertStringContainsString('personal de apoyo activo en el maestro', $msg);
+    }
+
+    #[Test]
+    public function salario_que_no_cruza_con_el_maestro_lo_dice_con_ejemplo(): void
+    {
+        // Arley tiene salario en MTO00099 (saldo pendiente, negativo) pero NO está en el maestro.
+        ManoObraDirecta::create(['cedula' => '111', 'nombre' => 'Otra Persona', 'activo' => true]);
+        $this->salario('94043151', 'VALENCIA VILLABONA ARLEY', '14200506', -1035000);
+        $this->salario('94043151', 'VALENCIA VILLABONA ARLEY', '14200530', -172500);
+
+        $msg = $this->svc()->razonReversoVacio($this->mes, $this->anio);
+        $this->assertStringContainsString('NO cruzan con el maestro', $msg);
+        $this->assertStringContainsString('VALENCIA VILLABONA ARLEY', $msg);
+    }
+
+    #[Test]
+    public function salario_con_saldo_a_favor_positivo_lo_dice(): void
+    {
+        // La MO está y la persona cruza, pero el saldo es A FAVOR (positivo): el reverso no lo procesa.
+        ManoObraDirecta::create(['cedula' => '94043151', 'nombre' => 'Arley Valencia Villabona', 'activo' => true]);
+        $this->salario('94043151', 'VALENCIA VILLABONA ARLEY', '14200506', 1035000);  // positivo
+        $this->salario('94043151', 'VALENCIA VILLABONA ARLEY', '14200530', 172500);   // positivo
+
+        $msg = $this->svc()->razonReversoVacio($this->mes, $this->anio);
+        $this->assertStringContainsString('SALDO A FAVOR', $msg);
+    }
+
+    #[Test]
+    public function pila_cargada_pero_sin_salario_lo_dice(): void
+    {
+        ManoObraDirecta::create(['cedula' => '94043151', 'nombre' => 'Arley Valencia Villabona', 'activo' => true]);
+        // PILA del mes cargada, pero NO hay salario de MO de apoyo en las bolsas.
+        AutoliquidacionAporte::create([
+            'cedula' => '800', 'razon_social' => 'FONDO X', 'empleado' => '94043151',
+            'empleado_nombre' => 'ARLEY VALENCIA', 'un_codigo' => 'MTO00099', 'aporte_empresa' => 90000,
+            'mes' => $this->mes, 'anio' => $this->anio,
+        ]);
+
+        $msg = $this->svc()->razonReversoVacio($this->mes, $this->anio);
+        $this->assertStringContainsString('La PILA de 10/2026 está cargada', $msg);
+        $this->assertStringContainsString('no tiene dónde ubicarse', $msg);
+    }
+
+    #[Test]
+    public function el_diagnostico_cuenta_bien_las_lineas(): void
+    {
+        ManoObraDirecta::create(['cedula' => '94043151', 'nombre' => 'Arley Valencia Villabona', 'activo' => true]);
+        $this->salario('94043151', 'VALENCIA VILLABONA ARLEY', '14200506', -1035000); // pendiente, cruza
+        $this->salario('99999999', 'PERSONA SIN MAESTRO', '14200530', -500000);        // pendiente, no cruza
+        $this->salario('88888888', 'OTRO CON SALDO A FAVOR', '14200536', 300000);      // a favor
+
+        $d = $this->svc()->diagnostico($this->mes, $this->anio);
+        $this->assertSame(1, $d['pend_cruza']);
+        $this->assertSame(1, $d['pend_nocruza']);
+        $this->assertSame(1, $d['a_favor']);
+        $this->assertEqualsWithDelta(1035000, $d['pend_cruza_monto'], 1);
+    }
+}

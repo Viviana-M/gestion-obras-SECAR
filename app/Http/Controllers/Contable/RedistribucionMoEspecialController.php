@@ -103,7 +103,7 @@ class RedistribucionMoEspecialController extends Controller
         }
 
         if (empty($mov)) {
-            return back()->with('error', 'No hay mano de obra de estas personas para reclasificar en este período.');
+            return back()->with('error', $this->svc->razonReversoVacio($mes, $anio));
         }
 
         $fecha = $this->ultimoDiaDelMesSiesa($anio, $mes);
@@ -142,7 +142,7 @@ class RedistribucionMoEspecialController extends Controller
         }
 
         if (empty($lineasPlano)) {
-            return back()->with('error', 'No hay mano de obra de estas personas para aplicar en este período.');
+            return back()->with('error', $this->svc->razonReversoVacio($mes, $anio));
         }
         if (! $this->planoCuadra($lineasPlano)) {
             return back()->with('error', 'El plano de reverso NO cuadra (débitos ≠ créditos). No se aplicó nada.');
