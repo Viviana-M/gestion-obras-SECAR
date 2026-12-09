@@ -238,7 +238,7 @@
                 <a href="{{ route('contable.recon14.index') }}" class="{{ request()->is('contable/recon14') ? 'active' : '' }}">Conciliación vs ERP</a>
 
                 <div class="submenu-group-label">Mano de obra</div>
-                <a href="{{ route('contable.mano-obra-directa.index') }}" class="{{ request()->is('contable/mano-obra-directa') ? 'active' : '' }}">Mano de obra de apoyo</a>
+                <a href="{{ route('contable.mano-obra-apoyo.index') }}" class="{{ request()->is('contable/mano-obra-apoyo') ? 'active' : '' }}">Mano de obra de apoyo</a>
                 <a href="{{ route('contable.terceros-mano-obra.index') }}" class="{{ request()->is('contable/terceros-mano-obra') ? 'active' : '' }}">Mano de obra directa</a>
             </div>
         </div>

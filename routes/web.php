@@ -139,10 +139,10 @@ Route::middleware(['auth', UsuarioActivo::class])->group(function () {
         Route::post('/contable/terceros-mano-obra', [\App\Http\Controllers\Admin\TerceroManoObraController::class, 'store'])->name('contable.terceros-mano-obra.store');
         Route::put('/contable/terceros-mano-obra/{terceroManoObra}', [\App\Http\Controllers\Admin\TerceroManoObraController::class, 'update'])->name('contable.terceros-mano-obra.update');
         Route::put('/contable/terceros-mano-obra/{terceroManoObra}/toggle', [\App\Http\Controllers\Admin\TerceroManoObraController::class, 'toggle'])->name('contable.terceros-mano-obra.toggle');
-        Route::get('/contable/mano-obra-directa', [\App\Http\Controllers\Admin\ManoObraDirectaController::class, 'index'])->name('contable.mano-obra-directa.index');
-        Route::post('/contable/mano-obra-directa', [\App\Http\Controllers\Admin\ManoObraDirectaController::class, 'store'])->name('contable.mano-obra-directa.store');
-        Route::put('/contable/mano-obra-directa/{manoObraDirecta}', [\App\Http\Controllers\Admin\ManoObraDirectaController::class, 'update'])->name('contable.mano-obra-directa.update');
-        Route::put('/contable/mano-obra-directa/{manoObraDirecta}/toggle', [\App\Http\Controllers\Admin\ManoObraDirectaController::class, 'toggle'])->name('contable.mano-obra-directa.toggle');
+        Route::get('/contable/mano-obra-apoyo', [\App\Http\Controllers\Admin\ManoObraDirectaController::class, 'index'])->name('contable.mano-obra-apoyo.index');
+        Route::post('/contable/mano-obra-apoyo', [\App\Http\Controllers\Admin\ManoObraDirectaController::class, 'store'])->name('contable.mano-obra-apoyo.store');
+        Route::put('/contable/mano-obra-apoyo/{manoObraDirecta}', [\App\Http\Controllers\Admin\ManoObraDirectaController::class, 'update'])->name('contable.mano-obra-apoyo.update');
+        Route::put('/contable/mano-obra-apoyo/{manoObraDirecta}/toggle', [\App\Http\Controllers\Admin\ManoObraDirectaController::class, 'toggle'])->name('contable.mano-obra-apoyo.toggle');
     });
 
     // ══════════════════════ FINANCIERO ══════════════════════

@@ -21,7 +21,7 @@ class ManoObraDirectaTest extends TestCase
     public function el_admin_crea_una_persona(): void
     {
         // Ya no se piden porcentajes: la distribución por UN la trae Nómina en el cierre.
-        $this->actingAs($this->admin())->post(route('contable.mano-obra-directa.store'), [
+        $this->actingAs($this->admin())->post(route('contable.mano-obra-apoyo.store'), [
             'cedula' => '111', 'nombre' => 'perez juan',
         ])->assertRedirect();
 
@@ -35,7 +35,7 @@ class ManoObraDirectaTest extends TestCase
     {
         ManoObraDirecta::create(['cedula' => '333', 'nombre' => 'X']);
 
-        $this->actingAs($this->admin())->post(route('contable.mano-obra-directa.store'), [
+        $this->actingAs($this->admin())->post(route('contable.mano-obra-apoyo.store'), [
             'cedula' => '333', 'nombre' => 'Otro',
         ])->assertSessionHasErrors('cedula');
 
@@ -48,12 +48,12 @@ class ManoObraDirectaTest extends TestCase
         $p = ManoObraDirecta::create(['cedula' => '444', 'nombre' => 'Vieja', 'activo' => true]);
         $admin = $this->admin();
 
-        $this->actingAs($admin)->put(route('contable.mano-obra-directa.update', $p->id), [
+        $this->actingAs($admin)->put(route('contable.mano-obra-apoyo.update', $p->id), [
             'nombre' => 'Nueva',
         ])->assertRedirect();
         $this->assertSame('Nueva', $p->refresh()->nombre);
 
-        $this->actingAs($admin)->put(route('contable.mano-obra-directa.toggle', $p->id))->assertRedirect();
+        $this->actingAs($admin)->put(route('contable.mano-obra-apoyo.toggle', $p->id))->assertRedirect();
         $this->assertFalse($p->refresh()->activo);
     }
 
@@ -65,8 +65,8 @@ class ManoObraDirectaTest extends TestCase
             'rol' => 'contadora', 'activo' => true, 'permisos_modulos' => ['contabilidad' => 'editar'],
         ]);
 
-        $this->actingAs($contable)->get(route('contable.mano-obra-directa.index'))->assertOk();
-        $this->actingAs($contable)->post(route('contable.mano-obra-directa.store'), [
+        $this->actingAs($contable)->get(route('contable.mano-obra-apoyo.index'))->assertOk();
+        $this->actingAs($contable)->post(route('contable.mano-obra-apoyo.store'), [
             'cedula' => '777', 'nombre' => 'CONTABLE CREA',
         ])->assertRedirect();
         $this->assertDatabaseHas('mano_obra_directa', ['cedula' => '777']);
@@ -80,8 +80,8 @@ class ManoObraDirectaTest extends TestCase
             'rol' => 'contadora', 'activo' => true, 'permisos_modulos' => ['contabilidad' => 'ver'],
         ]);
 
-        $this->actingAs($soloVer)->get(route('contable.mano-obra-directa.index'))->assertOk();
-        $this->actingAs($soloVer)->post(route('contable.mano-obra-directa.store'), [
+        $this->actingAs($soloVer)->get(route('contable.mano-obra-apoyo.index'))->assertOk();
+        $this->actingAs($soloVer)->post(route('contable.mano-obra-apoyo.store'), [
             'cedula' => '999', 'nombre' => 'X',
         ])->assertForbidden();
     }
@@ -93,8 +93,8 @@ class ManoObraDirectaTest extends TestCase
             'rol' => 'operario', 'activo' => true, 'permisos_modulos' => ['operacion' => 'editar'],
         ]);
 
-        $this->actingAs($ajeno)->get(route('contable.mano-obra-directa.index'))->assertForbidden();
-        $this->actingAs($ajeno)->post(route('contable.mano-obra-directa.store'), [
+        $this->actingAs($ajeno)->get(route('contable.mano-obra-apoyo.index'))->assertForbidden();
+        $this->actingAs($ajeno)->post(route('contable.mano-obra-apoyo.store'), [
             'cedula' => '888', 'nombre' => 'X',
         ])->assertForbidden();
     }
@@ -108,31 +108,31 @@ class ManoObraDirectaTest extends TestCase
         $admin = $this->admin();
 
         // Por defecto: solo activos y ordenados por nombre.
-        $r = $this->actingAs($admin)->get(route('contable.mano-obra-directa.index'));
+        $r = $this->actingAs($admin)->get(route('contable.mano-obra-apoyo.index'));
         $r->assertOk();
         $this->assertSame(['AGUIRRE LUIS', 'ZULETA ANA'], $r->viewData('personas')->pluck('nombre')->all());
 
         // estado=todos incluye inactivos.
-        $todos = $this->actingAs($admin)->get(route('contable.mano-obra-directa.index', ['estado' => 'todos']));
+        $todos = $this->actingAs($admin)->get(route('contable.mano-obra-apoyo.index', ['estado' => 'todos']));
         $this->assertContains('BORRADO PEDRO', $todos->viewData('personas')->pluck('nombre')->all());
 
         // estado=inactivos solo inactivos.
-        $inact = $this->actingAs($admin)->get(route('contable.mano-obra-directa.index', ['estado' => 'inactivos']));
+        $inact = $this->actingAs($admin)->get(route('contable.mano-obra-apoyo.index', ['estado' => 'inactivos']));
         $this->assertSame(['BORRADO PEDRO'], $inact->viewData('personas')->pluck('nombre')->all());
 
         // Buscador por nombre parcial.
-        $porNom = $this->actingAs($admin)->get(route('contable.mano-obra-directa.index', ['q' => 'aguirre']));
+        $porNom = $this->actingAs($admin)->get(route('contable.mano-obra-apoyo.index', ['q' => 'aguirre']));
         $this->assertSame(['AGUIRRE LUIS'], $porNom->viewData('personas')->pluck('nombre')->all());
 
         // Buscador por cédula.
-        $porCed = $this->actingAs($admin)->get(route('contable.mano-obra-directa.index', ['q' => '1']));
+        $porCed = $this->actingAs($admin)->get(route('contable.mano-obra-apoyo.index', ['q' => '1']));
         $this->assertSame(['ZULETA ANA'], $porCed->viewData('personas')->pluck('nombre')->all());
     }
 
     #[Test]
     public function el_texto_de_ayuda_es_en_lenguaje_sencillo(): void
     {
-        $r = $this->actingAs($this->admin())->get(route('contable.mano-obra-directa.index'));
+        $r = $this->actingAs($this->admin())->get(route('contable.mano-obra-apoyo.index'));
         $r->assertOk();
         $r->assertSee('se reparte entre las áreas', false);
         // El texto técnico anterior ya no está.
