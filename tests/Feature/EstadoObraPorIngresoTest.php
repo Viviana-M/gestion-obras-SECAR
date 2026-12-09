@@ -66,6 +66,22 @@ class EstadoObraPorIngresoTest extends TestCase
     }
 
     #[Test]
+    public function el_estado_guardado_parcial_se_conserva_aunque_no_haya_ingreso(): void
+    {
+        // La operación puso una obra sin ingreso en "parcial" y guardó. Al reabrir el borrador debe
+        // seguir "parcial": el estado guardado (ObraEstado) manda sobre el default por ingreso.
+        ObraEstado::create(['codigo_proyecto' => 'MOB07020', 'estado' => 'parcial']);
+        $this->rf('MOB07020', 'Costos por aplicar', -100, 6, 2026, '14200105'); // saldo, sin ingreso del mes
+
+        $resp = $this->actingAs($this->operador())
+            ->get('/operativo/distribucion?mes=7&anio=2026&departamento=mantenimiento');
+
+        $resp->assertStatus(200);
+        $resp->assertSee('name="estado_obra[MOB07020]" id="estado-inp-MOB07020" value="parcial"', false);
+        $resp->assertSee('data-estado="parcial" class="on"', false);
+    }
+
+    #[Test]
     public function un_proyecto_con_saldo_solo_en_1455_no_aparece_en_distribucion(): void
     {
         // Inventario (1455) negativo y enorme, SIN saldo en 1420, SIN ingreso y SIN ficha activa: no

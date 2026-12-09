@@ -678,13 +678,12 @@ class DistribucionCostosController extends Controller
                 $o['estado'] = 'cerrada';
             } else {
                 if (isset($estadoManual[$cod])) {
+                    // Estado fijado a mano / guardado en el borrador (abierta/parcial/cerrada): MANDA.
+                    // Antes el default por ingreso lo pisaba y, al reabrir el borrador, una obra puesta
+                    // en "Parcial" volvía a "Abierta". El estado guardado se respeta tal cual.
                     $o['estado'] = $estadoManual[$cod];
-                }
-
-                // Estado según el ingreso del mes: las obras que tuvieron ingreso se muestran
-                // como "parcial" y las que no, como "abierta". Las obras cerradas (cierre total
-                // o cierre manual) conservan su estado y no se reabren.
-                if ($o['estado'] !== 'cerrada') {
+                } elseif ($o['estado'] !== 'cerrada') {
+                    // Sin estado guardado: default por ingreso del mes (parcial si facturó, abierta si no).
                     $o['estado'] = abs((float) $o['ingreso_mes']) >= 0.5 ? 'parcial' : 'abierta';
                 }
 
