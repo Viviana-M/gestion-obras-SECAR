@@ -138,8 +138,8 @@
 
 {{-- Ayuda: abre la guía rápida (tipo banco) de esta pantalla. También se abre sola la primera vez. --}}
 <div style="display:flex;justify-content:flex-end;margin-bottom:10px">
-    <button type="button" onclick="abrirGuiaDist()" title="Guía rápida de esta pantalla"
-            style="padding:7px 12px;background:#fff;border:1px solid #C7D2FE;color:#4338CA;border-radius:8px;font-size:12.5px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px">❔ ¿Cómo funciona esta pantalla?</button>
+    <button type="button" id="btn-guia-dist" onclick="iniciarTourDist()" title="Recorrido guiado de esta pantalla"
+            style="padding:7px 12px;background:#fff;border:1px solid #C7D2FE;color:#4338CA;border-radius:8px;font-size:12.5px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px">❔ Recorrido guiado</button>
 </div>
 
 @if(!$edicionAbierta)
@@ -580,7 +580,7 @@
     @if(!$bloqueado && $puedeEditar)
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px;border-top:1px solid #F3F4F6;padding-top:10px">
         <span style="font-size:12px;color:#6B7280">Acciones rápidas <span style="color:#9CA3AF">(solo obras con ingreso)</span>:</span>
-        <button type="button" onclick="aplicarTodo()" style="font-size:12px;padding:6px 14px;border:1px solid #16A34A;border-radius:8px;background:white;color:#15803D;cursor:pointer">Aplicar todo el pendiente</button>
+        <button type="button" id="btn-aplicar-todo" onclick="aplicarTodo()" style="font-size:12px;padding:6px 14px;border:1px solid #16A34A;border-radius:8px;background:white;color:#15803D;cursor:pointer">Aplicar todo el pendiente</button>
         <button type="button" onclick="ponerEnCero()" style="font-size:12px;padding:6px 14px;border:1px solid #DC2626;border-radius:8px;background:white;color:#DC2626;cursor:pointer">Poner todo en 0</button>
         <button type="button" onclick="abrirCalculo()" style="font-size:12px;padding:6px 14px;border:1px solid #4338CA;border-radius:8px;background:#EEF2FF;color:#4338CA;font-weight:500;cursor:pointer">✨ Calcular costo sugerido</button>
     </div>
@@ -2524,45 +2524,150 @@ document.addEventListener('DOMContentLoaded', function(){
 })();
 </script>
 
-{{-- ───────────────────────── Guía rápida (tipo banco) ─────────────────────────
-     Se abre sola la PRIMERA vez (localStorage) y con el botón «¿Cómo funciona esta pantalla?».
-     Explica las zonas clickeables donde la gente se pierde: abrir la OT, aplicar, bolsas, provisión
-     y el guardado/envío. --}}
-<div id="guia-dist-overlay" role="dialog" aria-modal="true" aria-labelledby="guia-dist-titulo"
-     style="display:none;position:fixed;inset:0;background:rgba(17,24,39,.55);z-index:90;align-items:center;justify-content:center;padding:18px">
-    <div style="background:#fff;border-radius:16px;max-width:540px;width:100%;padding:24px;box-shadow:0 20px 60px rgba(0,0,0,.3);max-height:90vh;overflow:auto">
-        <div style="font-size:34px;line-height:1;margin-bottom:8px">🧭</div>
-        <h2 id="guia-dist-titulo" style="font-size:18px;font-weight:800;color:#1B3F6E;margin:0 0 4px">Cómo repartir costos, paso a paso</h2>
-        <p style="font-size:13px;color:#6B7280;margin:0 0 14px">Esta pantalla reparte el <b>inventario en tránsito</b> de cada obra hacia su costo. Lo clave:</p>
-        <ol style="padding-left:18px;margin:0 0 16px;display:flex;flex-direction:column;gap:10px;font-size:13px;color:#374151;line-height:1.45">
-            <li><b>Elegí el período</b> arriba: departamento, mes y año. Si sos supervisor, tu departamento ya viene fijo.</li>
-            <li>Cada tarjeta es una <b>OT</b>. Tocá <b>«⊕ Distribuir costos»</b> para abrir su detalle: ahí es donde se reparte.</li>
-            <li>En <b>«a aplicar»</b> escribís cuánto inventario reconocés como costo. <b>«Aplicar todo el pendiente»</b> precarga el saldo completo y vos ajustás hacia abajo.</li>
-            <li>Las <b>bolsas de área</b> de arriba son el <b>origen</b> del costo: tocalas para ver el detalle por cuenta.</li>
-            <li><b>«+ Provisión»</b> registra un costo sin factura; se <b>arrastra cada mes</b> hasta que lo reverses.</li>
-            <li>Tu trabajo se <b>autoguarda</b> solo. Al terminar, abajo: <b>«💾 Guardar · generar plano»</b> lo envía a contabilidad.</li>
-            <li>Pueden trabajar <b>varias personas</b> el mismo mes: se guarda obra por obra y no se pisan entre sí.</li>
-        </ol>
-        <div style="display:flex;justify-content:flex-end">
-            <button type="button" onclick="cerrarGuiaDist()" style="padding:10px 20px;background:#1B3F6E;color:#fff;border:none;border-radius:9px;font-size:14px;font-weight:700;cursor:pointer">Entendido 👍</button>
-        </div>
-        <div style="font-size:11px;color:#9CA3AF;text-align:center;margin-top:10px">Podés volver a abrir esta guía con el botón <b>❔ ¿Cómo funciona esta pantalla?</b></div>
-    </div>
-</div>
+{{-- ─────────────────── Recorrido guiado (tipo "linterna" / coach-marks) ───────────────────
+     En vez de un texto largo, resalta el ELEMENTO REAL donde hay que dar clic, con un globo que
+     explica qué hace, y un botón «Siguiente» que lleva por la pantalla paso a paso. Arranca solo la
+     primera vez (localStorage) y con el botón «❔ Recorrido guiado». Los pasos cuyo elemento no exista
+     (p. ej. sin bolsas o en solo-lectura) se saltan automáticamente. --}}
+<style>
+    #tour-mask{position:fixed;inset:0;z-index:9990;background:transparent}
+    #tour-hole{position:fixed;z-index:9991;border-radius:12px;border:2px solid #818CF8;
+               box-shadow:0 0 0 9999px rgba(17,24,39,.64);transition:all .28s cubic-bezier(.4,0,.2,1);pointer-events:none}
+    #tour-pop{position:fixed;z-index:9992;max-width:330px;width:calc(100vw - 32px);background:#fff;border-radius:14px;
+              padding:16px 18px;box-shadow:0 16px 48px rgba(0,0,0,.34);transition:all .2s ease}
+    #tour-pop .t-paso{font-size:11px;font-weight:700;letter-spacing:.4px;color:#6366F1;text-transform:uppercase}
+    #tour-pop h3{font-size:16px;font-weight:800;color:#1B3F6E;margin:4px 0 6px}
+    #tour-pop p{font-size:13px;color:#374151;line-height:1.5;margin:0 0 14px}
+    #tour-pop .t-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+    #tour-pop .t-dots{display:flex;gap:5px}
+    #tour-pop .t-dot{width:7px;height:7px;border-radius:50%;background:#E5E7EB}
+    #tour-pop .t-dot.on{background:#4338CA}
+    #tour-pop .t-btn{padding:8px 16px;border-radius:8px;font-size:13px;font-weight:700;cursor:pointer;border:none}
+    #tour-pop .t-next{background:#1B3F6E;color:#fff}
+    #tour-pop .t-prev{background:#fff;color:#6B7280;border:1px solid #E5E7EB;font-weight:600}
+    #tour-pop .t-skip{background:none;border:none;color:#9CA3AF;font-size:12px;cursor:pointer;text-decoration:underline}
+</style>
 <script>
 (function () {
-    var KEY_GUIA = 'secar_distribucion_guia_v1';
-    var ov = document.getElementById('guia-dist-overlay');
-    window.abrirGuiaDist = function () { if (ov) ov.style.display = 'flex'; };
-    window.cerrarGuiaDist = function () {
-        if (ov) ov.style.display = 'none';
+    var KEY_GUIA = 'secar_distribucion_guia_v2';
+
+    // Cada paso apunta a un elemento REAL de la pantalla (el primero que exista para el selector).
+    var PASOS = [
+        { sel: '#form-filtros', titulo: 'Elegí el período',
+          texto: 'Empezá por acá: departamento, mes y año, y tocá «Filtrar». Si sos supervisor, tu departamento ya viene fijo.' },
+        { sel: '#barra-superior .bolsa', titulo: 'Las bolsas de área',
+          texto: 'Son el ORIGEN del costo de cada área. Tocá una para ver su detalle por cuenta. Desde acá se reparte hacia las OT.' },
+        { sel: '[id^="distbtn-"]', titulo: 'Abrí la OT para repartir',
+          texto: 'Cada tarjeta es una orden (OT). Tocá «⊕ Distribuir costos» para desplegar su detalle: ahí escribís cuánto costo reconocés.' },
+        { sel: '#btn-aplicar-todo', titulo: 'Aplicar todo el pendiente',
+          texto: 'Precarga el saldo completo por aplicar y vos lo ajustás hacia abajo. También podés escribir el valor a mano en «a aplicar».' },
+        { sel: '.dist-actionbar', titulo: 'Guardar y enviar',
+          texto: 'Tu trabajo se autoguarda solo mientras editás. Al terminar el mes, «💾 Guardar · generar plano» lo envía a contabilidad. Varias personas pueden trabajar el mismo mes sin pisarse.' },
+        { sel: '#btn-guia-dist', titulo: '¿Te perdés? Volvé acá',
+          texto: 'Podés repetir este recorrido cuando quieras con este botón. ¡Listo para empezar!' },
+    ];
+
+    var mask, hole, pop, pasos = [], i = 0;
+
+    function el(sel) { return document.querySelector(sel); }
+
+    function construir() {
+        mask = document.createElement('div'); mask.id = 'tour-mask';
+        hole = document.createElement('div'); hole.id = 'tour-hole';
+        pop  = document.createElement('div'); pop.id  = 'tour-pop';
+        document.body.appendChild(mask);
+        document.body.appendChild(hole);
+        document.body.appendChild(pop);
+        mask.addEventListener('click', terminar);           // tocar el fondo cierra
+        window.addEventListener('resize', posicionar);
+        window.addEventListener('scroll', posicionar, true);
+    }
+
+    function pintarPop() {
+        var p = pasos[i];
+        var dots = pasos.map(function (_, k) { return '<span class="t-dot' + (k === i ? ' on' : '') + '"></span>'; }).join('');
+        var esUlt = i === pasos.length - 1;
+        pop.innerHTML =
+            '<div class="t-paso">Paso ' + (i + 1) + ' de ' + pasos.length + '</div>' +
+            '<h3>' + p.titulo + '</h3>' +
+            '<p>' + p.texto + '</p>' +
+            '<div class="t-row">' +
+              '<div class="t-dots">' + dots + '</div>' +
+              '<div style="display:flex;gap:8px;align-items:center">' +
+                (i > 0 ? '<button type="button" class="t-btn t-prev" id="t-prev">Anterior</button>' : '<button type="button" class="t-skip" id="t-skip">Saltar</button>') +
+                '<button type="button" class="t-btn t-next" id="t-next">' + (esUlt ? '¡Entendido! 👍' : 'Siguiente →') + '</button>' +
+              '</div>' +
+            '</div>';
+        var bn = document.getElementById('t-next'); if (bn) bn.onclick = siguiente;
+        var bp = document.getElementById('t-prev'); if (bp) bp.onclick = anterior;
+        var bs = document.getElementById('t-skip'); if (bs) bs.onclick = terminar;
+    }
+
+    function posicionar() {
+        if (!pasos.length) return;
+        var t = el(pasos[i].sel);
+        if (!t) { terminar(); return; }
+        var r = t.getBoundingClientRect();
+        var pad = 8;
+        var hx = Math.max(6, r.left - pad), hy = Math.max(6, r.top - pad);
+        var hw = r.width + pad * 2, hh = r.height + pad * 2;
+        hole.style.left = hx + 'px'; hole.style.top = hy + 'px';
+        hole.style.width = hw + 'px'; hole.style.height = hh + 'px';
+
+        // Globo: debajo del elemento si hay espacio; si no, arriba.
+        var vw = window.innerWidth, vh = window.innerHeight;
+        var pw = Math.min(330, vw - 32);
+        pop.style.width = pw + 'px';
+        var ph = pop.offsetHeight || 170;
+        var top = hy + hh + 12;
+        if (top + ph > vh - 10) top = Math.max(10, hy - ph - 12);          // no cabe abajo → arriba
+        if (top + ph > vh - 10) top = Math.max(10, vh - ph - 10);          // último recurso
+        var left = Math.min(Math.max(10, hx), vw - pw - 10);
+        pop.style.top = top + 'px'; pop.style.left = left + 'px';
+    }
+
+    function mostrar() {
+        var t = el(pasos[i].sel);
+        if (!t) { terminar(); return; }
+        try { t.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) { t.scrollIntoView(); }
+        pintarPop();
+        // Esperar a que termine el scroll antes de medir.
+        setTimeout(posicionar, 320);
+    }
+
+    function siguiente() { if (i < pasos.length - 1) { i++; mostrar(); } else { terminar(); } }
+    function anterior() { if (i > 0) { i--; mostrar(); } }
+
+    function terminar() {
+        if (mask) mask.remove(); if (hole) hole.remove(); if (pop) pop.remove();
+        mask = hole = pop = null;
+        document.removeEventListener('keydown', onKey);
         try { localStorage.setItem(KEY_GUIA, '1'); } catch (e) {}
+    }
+
+    function onKey(e) {
+        if (!pop) return;
+        if (e.key === 'Escape') terminar();
+        else if (e.key === 'ArrowRight' || e.key === 'Enter') siguiente();
+        else if (e.key === 'ArrowLeft') anterior();
+    }
+
+    window.iniciarTourDist = function () {
+        // Solo los pasos cuyo elemento exista en esta vista (sin bolsas, solo-lectura, etc.).
+        pasos = PASOS.filter(function (p) { return !!el(p.sel); });
+        if (!pasos.length) return;
+        i = 0;
+        if (!mask) construir();
+        document.addEventListener('keydown', onKey);
+        mostrar();
     };
-    // Primera vez: se abre sola.
-    try { if (!localStorage.getItem(KEY_GUIA)) window.abrirGuiaDist(); } catch (e) {}
-    // Cerrar con Escape o tocando el fondo.
-    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') window.cerrarGuiaDist(); });
-    if (ov) ov.addEventListener('click', function (e) { if (e.target === ov) window.cerrarGuiaDist(); });
+
+    // Primera vez: arranca solo (tras cargar, para que los elementos ya estén en el DOM).
+    try {
+        if (!localStorage.getItem(KEY_GUIA)) {
+            window.addEventListener('load', function () { setTimeout(window.iniciarTourDist, 600); });
+        }
+    } catch (e) {}
 })();
 </script>
 @endsection
