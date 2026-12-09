@@ -12,8 +12,8 @@
         .navbar-left { display: flex; align-items: center; gap: 12px; }
         .navbar-brand { display: flex; align-items: center; gap: 10px; }
         .navbar-brand span { font-size: 15px; font-weight: 600; color: white; }
-        .menu-toggle { background: transparent; border: none; color: white; cursor: pointer; width: 34px; height: 34px; border-radius: 6px; display: flex; align-items: center; justify-content: center; }
-        .menu-toggle:hover { background: rgba(255,255,255,0.12); }
+        .menu-toggle { background: rgba(255,255,255,0.10); border: none; color: white; cursor: pointer; width: 34px; height: 34px; border-radius: 7px; display: flex; align-items: center; justify-content: center; }
+        .menu-toggle:hover { background: rgba(255,255,255,0.22); }
         .menu-toggle svg { width: 22px; height: 22px; }
         .menu-toggle .toggle-ico { transition: transform .18s ease; }
         .menu-toggle.is-collapsed .toggle-ico { transform: rotate(180deg); }
@@ -130,9 +130,9 @@
     <div class="navbar-left">
         <button type="button" class="menu-toggle {{ $colapsado ? 'is-collapsed' : '' }}" id="menuToggle"
                 aria-label="{{ $colapsado ? 'Expandir menú' : 'Contraer menú' }}" title="{{ $colapsado ? 'Expandir menú' : 'Contraer menú' }}">
-            <svg class="toggle-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="14" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/>
-                <polyline points="19 9 16 12 19 15"/>
+            <svg class="toggle-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="13 17 8 12 13 7"/>
+                <polyline points="19 17 14 12 19 7"/>
             </svg>
         </button>
         <div class="navbar-brand">
