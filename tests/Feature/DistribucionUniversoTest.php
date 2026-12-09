@@ -146,15 +146,17 @@ class DistribucionUniversoTest extends TestCase
     }
 
     #[Test]
-    public function una_cerrada_con_movimiento_del_mes_aparece_para_totalizar(): void
+    public function una_cerrada_este_mes_aparece_para_totalizar(): void
     {
-        // GM cerrada (ProyectoCerrado) pero con INGRESO del mes en curso: debe aparecer en la
-        // distribución para poder calcular el valor total del mes. (nuevo=1 = sin retomar borrador,
-        // así que no aparece por la excepción de "ya trabajada en el borrador", sino por el movimiento.)
+        // GM cerrada EN ESTE MES (fecha_cierre en julio): debe aparecer en la distribución del mes para
+        // poder totalizar. (nuevo=1 = sin retomar borrador, así que aparece por la fecha de cierre.)
         $op = $this->operador();
-        ProyectoCerrado::create(['codigo_proyecto' => 'GM000048', 'tipo_cierre' => 'total', 'user_id' => $op->id]);
-        $this->rf('GM000048', 'Ingreso', 1_500_000, '41350100', 7, 2026); // ingreso del mes en curso
-        $this->rf('C0001', 'Costos por aplicar', -100, '14200105');        // ancla para la lista
+        ProyectoCerrado::create([
+            'codigo_proyecto' => 'GM000048', 'tipo_cierre' => 'total',
+            'fecha_cierre' => '2026-07-31', 'user_id' => $op->id,
+        ]);
+        $this->rf('GM000048', 'Ingreso', 1_500_000, '41350100', 7, 2026);
+        $this->rf('C0001', 'Costos por aplicar', -100, '14200105'); // ancla para la lista
 
         $html = $this->actingAs($this->admin())
             ->get('/operativo/distribucion?mes=7&anio=2026&nuevo=1')
@@ -164,13 +166,16 @@ class DistribucionUniversoTest extends TestCase
     }
 
     #[Test]
-    public function una_cerrada_solo_con_movimiento_de_meses_anteriores_no_aparece(): void
+    public function una_cerrada_en_mes_anterior_no_aparece_aunque_tenga_movimiento(): void
     {
-        // GM cerrada cuyo único movimiento es de un mes ANTERIOR (ingreso en mayo), sin ingreso ni costo
-        // este mes: NO hace falta en la distribución del mes en curso → no debe aparecer.
+        // GM cerrada en un mes ANTERIOR (fecha_cierre en junio). Aunque tenga ingreso ESTE mes, NO debe
+        // aparecer: el criterio es la fecha de cierre, no el movimiento (se cerró en un mes anterior).
         $op = $this->operador();
-        ProyectoCerrado::create(['codigo_proyecto' => 'GM000060', 'tipo_cierre' => 'total', 'user_id' => $op->id]);
-        $this->rf('GM000060', 'Ingreso', 1_200_000, '41350100', 5, 2026); // ingreso en MAYO (mes anterior)
+        ProyectoCerrado::create([
+            'codigo_proyecto' => 'GM000060', 'tipo_cierre' => 'total',
+            'fecha_cierre' => '2026-06-30', 'user_id' => $op->id,
+        ]);
+        $this->rf('GM000060', 'Ingreso', 1_200_000, '41350100', 7, 2026); // con ingreso este mes, igual NO aparece
         $this->rf('C0001', 'Costos por aplicar', -100, '14200105');        // ancla para la lista
 
         $html = $this->actingAs($this->admin())

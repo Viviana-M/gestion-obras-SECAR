@@ -432,6 +432,18 @@ class DistribucionCostosController extends Controller
 
         $estadoManual = ObraEstado::pluck('estado', 'codigo_proyecto');
 
+        // Fechas de cierre por obra (de ambos registros: cierre contable ProyectoCerrado y cierre
+        // desde la distribución ObraEstado). Sirve para mostrar en la distribución SOLO las órdenes
+        // cerradas EN EL MES que se está trabajando; las cerradas en meses anteriores quedan fuera.
+        $fechaCierre = ProyectoCerrado::whereNotNull('fecha_cierre')->pluck('fecha_cierre', 'codigo_proyecto')
+            ->merge(ObraEstado::whereNotNull('fecha_cierre')->pluck('fecha_cierre', 'codigo_proyecto'));
+        $cerradaEsteMes = function ($cod) use ($fechaCierre, $mes, $anio): bool {
+            $f = $fechaCierre[$cod] ?? null;
+            if (! $f) return false;
+            $c = \Illuminate\Support\Carbon::parse($f);
+            return (int) $c->year === (int) $anio && (int) $c->month === (int) $mes;
+        };
+
         // Observaciones del coordinador para este mes/año
         $observaciones = ObservacionObra::where('anio', $anio)->where('mes', $mes)
             ->pluck('observacion', 'codigo_proyecto');
@@ -519,6 +531,9 @@ class DistribucionCostosController extends Controller
                 ->merge($fichas->filter(fn ($f) => (bool) $f->activa)->keys())
                 ->merge($estadosObra->reject($esCerrado)->keys())
                 ->merge($estadoManual->reject($esCerrado)->keys())
+                // Órdenes CERRADAS EN ESTE MES (fecha de cierre dentro del mes/año que se distribuye):
+                // se incluyen aunque no tengan otra actividad, para verlas en la distribución del mes.
+                ->merge($fechaCierre->keys()->filter(fn ($c) => $cerradaEsteMes((string) $c)))
                 ->unique();
             foreach ($codigosExtra as $cod) {
                 $cod = (string) $cod;
@@ -736,20 +751,19 @@ class DistribucionCostosController extends Controller
         // Acota el aviso ("Hay N obras…") al departamento filtrado en pantalla (y al permitido del usuario).
         $inactivasConSaldo = $this->soloDepartamentoPermitido($inactivasConSaldo, $usuario, $depEfectivo);
 
-        $obras = array_filter($obras, function ($o) use ($tipo, $estadoFiltro, $prefijosDepto, $bolsaCodigos, $enBorrador) {
+        $obras = array_filter($obras, function ($o) use ($tipo, $estadoFiltro, $prefijosDepto, $bolsaCodigos, $enBorrador, $cerradaEsteMes) {
             if (isset($bolsaCodigos[$o['codigo']])) return false;
             // Bolsas de apoyo (ADM00099, …): nunca son obras de distribución, en ninguna vista.
             if (in_array($o['codigo'], self::BOLSAS_APOYO_EXCLUIDAS, true)) return false;
             // Las órdenes CERRADas quedan fuera de la distribución base (las cerradas con saldo viven en
             // Contabilidad → Proyectos inactivos con saldo). EXCEPCIONES en las que SÍ se conservan:
             //  - si la obra YA se trabajó en ESTE borrador (trazabilidad de lo distribuido), o
-            //  - si tiene MOVIMIENTO DEL MES EN CURSO (ingreso o costo aplicado este mes): se necesita
-            //    para calcular el valor total del mes. Las cerradas de meses anteriores (sin movimiento
-            //    este mes) sí se omiten.
+            //  - si se CERRÓ EN ESTE MES (fecha de cierre dentro del mes/año que se distribuye): el cierre
+            //    del mes es parte integral del proceso y hay que verlo para totalizar. Las cerradas en
+            //    meses anteriores sí se omiten (el mes siguiente ya no aparecen).
             if ($o['estado'] === 'cerrada'
                 && ! isset($enBorrador[$o['codigo']])
-                && abs((float) ($o['ingreso_mes'] ?? 0)) <= 0.5
-                && abs((float) ($o['costo_apl_mes'] ?? 0)) <= 0.5) {
+                && ! $cerradaEsteMes($o['codigo'])) {
                 return false;
             }
             if ($tipo !== 'todos' && $o['tipo'] !== $tipo) return false;
@@ -2065,10 +2079,20 @@ class DistribucionCostosController extends Controller
                         $noCerradas[] = $cod;
                     }
                 }
-                ObraEstado::updateOrCreate(
-                    ['codigo_proyecto' => $cod],
-                    ['estado' => $est, 'user_id' => $request->user()?->id]
-                );
+                // Fecha de cierre: al CERRAR desde la distribución se registra (por defecto el último día
+                // del mes que se distribuye) para poder mostrar las cerradas de ESE mes y ocultarlas los
+                // meses siguientes. Solo se fija en el PRIMER cierre (no se pisa una fecha anterior); al
+                // reabrir (abierta/parcial) se limpia.
+                $attrs = ['estado' => $est, 'user_id' => $request->user()?->id];
+                if ($est === 'cerrada') {
+                    $oe = ObraEstado::where('codigo_proyecto', $cod)->first();
+                    if (! $oe || ! $oe->fecha_cierre) {
+                        $attrs['fecha_cierre'] = \Illuminate\Support\Carbon::create($anio, $mes, 1)->endOfMonth()->toDateString();
+                    }
+                } else {
+                    $attrs['fecha_cierre'] = null;
+                }
+                ObraEstado::updateOrCreate(['codigo_proyecto' => $cod], $attrs);
             }
 
             // IMPORTANTE: la cuenta 61 y la estructura que se copian a AplicacionCosto quedan
