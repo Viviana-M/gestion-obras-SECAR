@@ -976,6 +976,7 @@ class DistribucionCostosController extends Controller
             'ingresoPorDepto'      => $estadoCierre['ingreso'],
             'costoGuardadoPorDepto'=> $estadoCierre['costo'],
             'costoDetPorDepto'     => $estadoCierre['det'],
+            'porDistribuirPorDepto'=> $estadoCierre['pordist'],
             'detalleBolsas'=> $detalleBolsas,
             'destinos'     => $destinos,
             'categorias'   => $this->categorias,
@@ -2925,6 +2926,7 @@ class DistribucionCostosController extends Controller
         $ingreso = [];
         $costo   = [];
         $det     = [];
+        $porDist = [];   // "Por distribuir": saldo 1420 original (congelado) por departamento
 
         // Solo cuentan (se contabilizan 14→61) las cerradas/parciales; las abiertas no entran en el
         // desglose del panel (mismo criterio que construirResumen: estado manual, o parcial si facturó).
@@ -2990,9 +2992,33 @@ class DistribucionCostosController extends Controller
                 'provision'  => round($provSaved, 2),
                 'base'       => $base,
             ];
+
+            // "Por distribuir": saldo pendiente de la cuenta 1420 del departamento (inventario en
+            // tránsito + otros costos), acumulado al corte, contando SOLO los cargos ORIGINALES (no las
+            // aplicaciones de plano/reversos). Es el universo a distribuir, "congelado" (no cambia aunque
+            // contabilidad aplique el plano); el "distribuido" va sumando hasta igualarlo.
+            $unsDep = \App\Models\UnBolsa::where('departamento', $dep)->pluck('codigo')->flip();
+            $pend1420 = RegistroFinanciero::where('cuenta_mayor', 'Costos por aplicar')
+                ->where('cuenta_contable', 'like', '1420%')
+                ->whereNotIn('origen', ['distribucion_plano', 'ajuste_plano', 'reverso_apoyo'])
+                ->where(function ($q) use ($anio, $mes) {
+                    $q->where('anio', '<', $anio)
+                      ->orWhere(fn ($s) => $s->where('anio', $anio)->where('mes', '<=', $mes));
+                })
+                ->selectRaw('codigo_proyecto, SUM(estado_er) as er')
+                ->groupBy('codigo_proyecto')
+                ->get();
+            $suma = 0.0;
+            foreach ($pend1420 as $r) {
+                $cod = (string) $r->codigo_proyecto;
+                if ($this->empiezaPorAlguno($cod, $prefijos) || isset($unsDep[$cod])) {
+                    $suma += -1 * (float) $r->er; // saldo pendiente = −(débito − crédito)
+                }
+            }
+            $porDist[$dep] = round(max(0.0, $suma), 2);
         }
 
-        return ['ingreso' => $ingreso, 'costo' => $costo, 'det' => $det];
+        return ['ingreso' => $ingreso, 'costo' => $costo, 'det' => $det, 'pordist' => $porDist];
     }
 
     /**
