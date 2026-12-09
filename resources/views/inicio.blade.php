@@ -40,7 +40,7 @@
     </div>
 
     <div style="background:white;border-radius:10px;padding:14px 16px;border:1px solid #E5E7EB;border-left:4px solid #DC2626">
-        <div style="font-size:10px;color:#9CA3AF;text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px">Costos aplicados {{ $anio2 }}</div>
+        <div style="font-size:10px;color:#9CA3AF;text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px">Costo reconocido {{ $anio2 }}</div>
         <div style="font-size:19px;font-weight:700;color:#DC2626">${{ number_format($totalCosto2/1000000, 1) }}M</div>
         <div style="font-size:11px;margin-top:4px;color:{{ $totalCosto2 <= $totalCosto1 ? '#16A34A' : '#DC2626' }}">
             {{ $totalCosto2 <= $totalCosto1 ? '▼' : '▲' }}
@@ -50,7 +50,7 @@
     </div>
 
     <div style="background:white;border-radius:10px;padding:14px 16px;border:1px solid #E5E7EB;border-left:4px solid #D97706">
-        <div style="font-size:10px;color:#9CA3AF;text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px">Costos por aplicar {{ $anio2 }}</div>
+        <div style="font-size:10px;color:#9CA3AF;text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px">Inventario en tránsito {{ $anio2 }}</div>
         <div style="font-size:19px;font-weight:700;color:#D97706">${{ number_format($totalPorAplicar2/1000000, 1) }}M</div>
         <div style="font-size:11px;margin-top:4px;color:{{ $totalPorAplicar2 <= $totalPorAplicar1 ? '#16A34A' : '#DC2626' }}">
             {{ $totalPorAplicar2 <= $totalPorAplicar1 ? '▼' : '▲' }}
@@ -60,8 +60,9 @@
     </div>
 
     <div style="background:{{ $margen2 >= 15 ? '#F0FDF4' : ($margen2 >= 5 ? '#FFFBEB' : '#FEF2F2') }};border-radius:10px;padding:14px 16px;border:1px solid #E5E7EB;border-left:4px solid {{ $margen2 >= 15 ? '#16A34A' : ($margen2 >= 5 ? '#D97706' : '#DC2626') }}">
-        <div style="font-size:10px;color:#9CA3AF;text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px">Margen bruto {{ $anio2 }}</div>
+        <div style="font-size:10px;color:#9CA3AF;text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px">Margen tras aplicar inventario {{ $anio2 }}</div>
         <div style="font-size:19px;font-weight:700;color:{{ $margen2 >= 15 ? '#16A34A' : ($margen2 >= 5 ? '#D97706' : '#DC2626') }}">{{ $margen2 }}%</div>
+        <div style="font-size:9.5px;color:#9CA3AF;margin-top:1px">Descuenta ingreso − costo reconocido − inventario en tránsito</div>
         <div style="font-size:11px;margin-top:4px;color:{{ $margen2 >= $margen1 ? '#16A34A' : '#DC2626' }}">
             {{ $margen2 >= $margen1 ? '▲' : '▼' }}
             {{ number_format(abs($margen2 - $margen1), 1) }}pp
@@ -84,8 +85,8 @@
 
     {{-- Costos por aplicar --}}
     <div style="background:white;border-radius:10px;padding:16px;border:1px solid #E5E7EB">
-        <div style="font-size:13px;font-weight:600;color:#1B3F6E;margin-bottom:2px">Costos por aplicar</div>
-        <div style="font-size:10px;color:#9CA3AF;margin-bottom:8px">Evolución mensual</div>
+        <div style="font-size:13px;font-weight:600;color:#1B3F6E;margin-bottom:2px">Inventario en tránsito</div>
+        <div style="font-size:10px;color:#9CA3AF;margin-bottom:8px">Evolución mensual (costos por aplicar · 1420)</div>
         <div style="display:flex;gap:6px;margin-bottom:10px">
             <button onclick="toggleSerie('aplChart', 0)" id="btn-apl-0"
                 style="padding:3px 10px;font-size:10px;border-radius:6px;border:2px solid #FCD34D;background:#FEF9C3;color:#92400E;cursor:pointer">
@@ -277,11 +278,11 @@ const mainChart = new Chart(document.getElementById('grafico-principal'), {
         labels: meses,
         datasets: [
             { type: 'bar', label: 'Ingreso ' + anio1,      data: ing1, backgroundColor: 'rgba(147,197,253,0.5)', stack: 'a1', borderRadius: 3 },
-            { type: 'bar', label: 'Costo apl. ' + anio1,   data: cos1, backgroundColor: 'rgba(252,165,165,0.4)', stack: 'a1', borderRadius: 3 },
-            { type: 'bar', label: 'Por aplicar ' + anio1,  data: apl1, backgroundColor: 'rgba(253,230,138,0.4)', stack: 'a1', borderRadius: 3 },
+            { type: 'bar', label: 'Costo recon. ' + anio1,   data: cos1, backgroundColor: 'rgba(252,165,165,0.4)', stack: 'a1', borderRadius: 3 },
+            { type: 'bar', label: 'Inv. tránsito ' + anio1,  data: apl1, backgroundColor: 'rgba(253,230,138,0.4)', stack: 'a1', borderRadius: 3 },
             { type: 'bar', label: 'Ingreso ' + anio2,      data: ing2, backgroundColor: 'rgba(27,63,110,0.85)',  stack: 'a2', borderRadius: 3 },
-            { type: 'bar', label: 'Costo apl. ' + anio2,   data: cos2, backgroundColor: 'rgba(220,38,38,0.8)',  stack: 'a2', borderRadius: 3 },
-            { type: 'bar', label: 'Por aplicar ' + anio2,  data: apl2, backgroundColor: 'rgba(217,119,6,0.8)',  stack: 'a2', borderRadius: 3 },
+            { type: 'bar', label: 'Costo recon. ' + anio2,   data: cos2, backgroundColor: 'rgba(220,38,38,0.8)',  stack: 'a2', borderRadius: 3 },
+            { type: 'bar', label: 'Inv. tránsito ' + anio2,  data: apl2, backgroundColor: 'rgba(217,119,6,0.8)',  stack: 'a2', borderRadius: 3 },
             { type: 'line', label: '% MC ' + anio1, data: mar1, borderColor: '#94A3B8', backgroundColor: 'transparent',
               tension: 0.4, pointRadius: 3, pointBackgroundColor: puntos1, pointBorderColor: puntos1, borderWidth: 2, yAxisID: 'y2', borderDash: [4,3] },
             { type: 'line', label: '% MC ' + anio2, data: mar2, borderColor: '#10B981', backgroundColor: 'transparent',
@@ -327,7 +328,7 @@ function tarjetaAnio(anio, ing, cos, apl, colorTitulo) {
         <div style="font-size:12px;font-weight:600;color:${colorTitulo};margin-bottom:6px">${anio}</div>
         ${filaDato('Ingreso', fmtCOP(ing), '#1B3F6E')}
         ${filaDato('Costo aplicado', fmtCOP(cos), '#DC2626')}
-        ${filaDato('Por aplicar', fmtCOP(apl), '#D97706')}
+        ${filaDato('Inv. tránsito', fmtCOP(apl), '#D97706')}
         ${filaDato('Utilidad', fmtCOP(util), utilColor)}
         ${filaDato('Margen', mar, marColor)}
     </div>`;
