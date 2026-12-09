@@ -143,4 +143,42 @@ class ReversoMoApoyoDiagnosticoTest extends TestCase
         $this->assertSame(1, $d['a_favor']);
         $this->assertEqualsWithDelta(1035000, $d['pend_cruza_monto'], 1);
     }
+
+    #[Test]
+    public function nivel_es_aviso_cuando_no_hay_nada_que_reversar_porque_ya_vino_cruzado(): void
+    {
+        // Caso de Viviana: el personal de apoyo está en el maestro pero el cierre ya los trajo cruzados
+        // (neto 0, sin saldo pendiente). Darle "Aplicar" no debe salir en ROJO como error: es la
+        // situación correcta (no hay nada que reversar), así que el nivel es informativo ('aviso').
+        ManoObraDirecta::create(['cedula' => '94043151', 'nombre' => 'Arley Valencia Villabona', 'activo' => true]);
+
+        $this->assertSame('aviso', $this->svc()->nivelReversoVacio($this->mes, $this->anio));
+    }
+
+    #[Test]
+    public function nivel_es_error_solo_cuando_hay_algo_que_corregir(): void
+    {
+        // Sin maestro de apoyo → el usuario debe agregarlo: es accionable, va en ROJO.
+        $this->assertSame('error', $this->svc()->nivelReversoVacio($this->mes, $this->anio));
+
+        // Salario con FECHA del mes pero PERÍODO viejo → hay que corregir el período: también ROJO.
+        ManoObraDirecta::create(['cedula' => '94043151', 'nombre' => 'Arley Valencia Villabona', 'activo' => true]);
+        RegistroFinanciero::create([
+            'codigo_proyecto' => 'MTO00099', 'nombre_proyecto' => 'Mantenimiento administración',
+            'cuenta_contable' => '14200506', 'cuenta_mayor' => 'Costos por aplicar',
+            'tercero_dcto' => '94043151', 'razon_social' => 'VALENCIA VILLABONA ARLEY',
+            'estado_er' => -1035000, 'valor_debito' => 0, 'valor_credito' => 0,
+            'mes' => 10, 'anio' => 2025, 'fecha_docto' => '2026-10-31',
+        ]);
+        $this->assertSame('error', $this->svc()->nivelReversoVacio(10, 2026));
+    }
+
+    #[Test]
+    public function nivel_es_aviso_cuando_hay_saldo_a_favor_o_pendiente_en_otros_meses(): void
+    {
+        // Saldo a favor (ya reversado) → informativo, no error.
+        ManoObraDirecta::create(['cedula' => '94043151', 'nombre' => 'Arley Valencia Villabona', 'activo' => true]);
+        $this->salario('94043151', 'VALENCIA VILLABONA ARLEY', '14200506', 1035000); // a favor
+        $this->assertSame('aviso', $this->svc()->nivelReversoVacio($this->mes, $this->anio));
+    }
 }

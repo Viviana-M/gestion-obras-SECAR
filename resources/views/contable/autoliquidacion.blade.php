@@ -19,6 +19,9 @@
 @if(session('error'))
 <div style="background:#FEF2F2;border:1px solid #FECACA;color:#DC2626;border-radius:8px;padding:9px 14px;font-size:13px;margin-bottom:1rem">{{ session('error') }}</div>
 @endif
+@if(session('aviso'))
+<div style="background:#EFF6FF;border:1px solid #BFDBFE;color:#1D4ED8;border-radius:8px;padding:9px 14px;font-size:13px;margin-bottom:1rem">ℹ️ {{ session('aviso') }}</div>
+@endif
 @if($errors->any())
 <div style="background:#FEF2F2;border:1px solid #FECACA;color:#DC2626;border-radius:8px;padding:9px 14px;font-size:13px;margin-bottom:1rem">
     @foreach($errors->all() as $err){{ $err }}<br>@endforeach

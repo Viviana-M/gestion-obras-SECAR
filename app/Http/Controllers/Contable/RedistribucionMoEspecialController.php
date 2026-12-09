@@ -65,7 +65,7 @@ class RedistribucionMoEspecialController extends Controller
         }
 
         if (empty($mov)) {
-            return back()->with('error', $this->svc->razonReversoVacio($mes, $anio));
+            return back()->with($this->svc->nivelReversoVacio($mes, $anio), $this->svc->razonReversoVacio($mes, $anio));
         }
 
         $fecha = $this->ultimoDiaDelMesSiesa($anio, $mes);
@@ -104,7 +104,7 @@ class RedistribucionMoEspecialController extends Controller
         }
 
         if (empty($lineasPlano)) {
-            return back()->with('error', $this->svc->razonReversoVacio($mes, $anio));
+            return back()->with($this->svc->nivelReversoVacio($mes, $anio), $this->svc->razonReversoVacio($mes, $anio));
         }
         if (! $this->planoCuadra($lineasPlano)) {
             return back()->with('error', 'El plano de reverso NO cuadra (débitos ≠ créditos). No se aplicó nada.');
