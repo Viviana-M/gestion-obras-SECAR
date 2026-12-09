@@ -65,8 +65,8 @@ Route::middleware(['auth', UsuarioActivo::class])->group(function () {
         Route::get('/contable/compensacion-14/excel', [\App\Http\Controllers\Contable\CompensacionCuentas14Controller::class, 'exportarPlano'])->name('contable.compensacion-14.excel');
         Route::post('/contable/compensacion-14/aplicar', [\App\Http\Controllers\Contable\CompensacionCuentas14Controller::class, 'aplicar'])->name('contable.compensacion-14.aplicar');
 
-        // Redistribución por % de la mano de obra del personal especial (Grupo B).
-        Route::get('/contable/redistribucion-mo', [\App\Http\Controllers\Contable\RedistribucionMoEspecialController::class, 'index'])->name('contable.redistribucion-mo.index');
+        // Reclasificación 14→61 de la MO de apoyo. La pantalla propia (index) se retiró: el reverso se
+        // hace desde «Planilla PILA» (Autoliquidación), que usa detalle/plano/aplicar de aquí.
         Route::get('/contable/redistribucion-mo/detalle', [\App\Http\Controllers\Contable\RedistribucionMoEspecialController::class, 'detalle'])->name('contable.redistribucion-mo.detalle');
         Route::get('/contable/redistribucion-mo/plano', [\App\Http\Controllers\Contable\RedistribucionMoEspecialController::class, 'plano'])->name('contable.redistribucion-mo.plano');
         Route::post('/contable/redistribucion-mo/aplicar', [\App\Http\Controllers\Contable\RedistribucionMoEspecialController::class, 'aplicar'])->name('contable.redistribucion-mo.aplicar');

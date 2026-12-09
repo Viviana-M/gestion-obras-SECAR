@@ -438,8 +438,9 @@ class RedistribucionMoEspecialTest extends TestCase
     public function solo_contabilidad_ve_el_modulo(): void
     {
         $sin = User::factory()->create(['rol' => 'comercial', 'activo' => true, 'permisos_modulos' => ['operacion' => 'ver']]);
-        $this->actingAs($sin)->get(route('contable.redistribucion-mo.index'))->assertForbidden();
+        // La pantalla propia se retiró; el módulo se ve/usa desde «Planilla PILA» vía detalle/plano/aplicar.
+        $this->actingAs($sin)->get(route('contable.redistribucion-mo.detalle', ['mes' => 4, 'anio' => 2026]))->assertForbidden();
 
-        $this->actingAs($this->contable('ver'))->get(route('contable.redistribucion-mo.index'))->assertStatus(200);
+        $this->actingAs($this->contable('ver'))->get(route('contable.redistribucion-mo.detalle', ['mes' => 4, 'anio' => 2026]))->assertStatus(200);
     }
 }

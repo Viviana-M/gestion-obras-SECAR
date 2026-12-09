@@ -25,44 +25,6 @@ class RedistribucionMoEspecialController extends Controller
 
     public function __construct(private RedistribucionMoEspecialService $svc) {}
 
-    public function index(Request $request)
-    {
-        abort_unless($request->user()->puedeVerModulo('contabilidad'), 403, 'No tienes permiso para ver Contabilidad.');
-
-        [$mes, $anio] = $this->periodo($request);
-
-        $costo   = $this->svc->costoPorPersona($mes, $anio);
-        $resumen = $this->svc->resumenBolsas($mes, $anio);
-        $nombresUn = UnBolsa::pluck('nombre', 'codigo');
-
-        // Personas del maestro con su costo y la distribución por UN que ya trae el archivo (solo lectura).
-        $personas = ManoObraDirecta::where('activo', true)->orderBy('nombre')->get()->map(function ($p) use ($costo, $nombresUn) {
-            $c = $costo[$p->cedula] ?? ['directo' => 0, 'ss' => 0, 'total' => 0, 'buckets' => []];
-            // Distribución por UN (suma de sus líneas de MO en cada UN, tal como viene del cierre).
-            $porUn = [];
-            foreach ($c['buckets'] as $b) {
-                $porUn[$b['un']] = ($porUn[$b['un']] ?? 0) + (float) $b['monto'];
-            }
-            arsort($porUn);
-            $distUn = [];
-            foreach ($porUn as $un => $monto) {
-                $distUn[] = ['un' => (string) $un, 'nombre' => (string) ($nombresUn[$un] ?? ''), 'monto' => $monto];
-            }
-            return [
-                'id' => $p->id, 'cedula' => $p->cedula, 'nombre' => $p->nombre, 'activo' => $p->activo,
-                'directo' => (float) $c['directo'], 'ss' => (float) $c['ss'], 'total' => (float) $c['total'],
-                'dist_un' => $distUn,
-            ];
-        });
-
-        $periodos = RegistroFinanciero::selectRaw('anio, mes')->distinct()
-            ->orderByDesc('anio')->orderByDesc('mes')->get();
-        $sinCruzar  = $this->svc->tercerosSinCruzar($mes, $anio);
-        $descuadres = $this->svc->descuadresFondos($mes, $anio);
-
-        return view('contable.redistribucion-mo', compact('personas', 'resumen', 'periodos', 'mes', 'anio', 'sinCruzar', 'descuadres'));
-    }
-
     /**
      * Detalle en pantalla de los terceros que saldrán en el plano del período: exactamente las
      * líneas que produce movimientosRedistribucion($mes,$anio) (las mismas del método plano()),

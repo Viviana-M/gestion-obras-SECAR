@@ -226,7 +226,6 @@
 
                 <div class="submenu-group-label">Cierre y planos</div>
                 <a href="/contable/plano-contable" class="{{ request()->is('contable/plano-contable') ? 'active' : '' }}">Plano de cierre</a>
-                <a href="{{ route('contable.redistribucion-mo.index') }}" class="{{ request()->is('contable/redistribucion-mo*') ? 'active' : '' }}">Plano reclasificación MO apoyo</a>
                 <a href="{{ route('contable.cierre.index') }}" class="{{ request()->is('contable/cierre') ? 'active' : '' }}">Reabrir período</a>
 
                 <div class="submenu-group-label">Saldos y conciliación</div>
