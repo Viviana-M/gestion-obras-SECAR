@@ -740,7 +740,7 @@
     <div class="inner">
         <div class="sum">
             @if($puedeEditar)<span id="autosave-status" style="font-size:12px;color:#9CA3AF"></span>@endif
-            <span>Total a distribuir del mes: <b id="barra-total-mes">$0</b></span>
+            <span title="Lo que en efecto se lleva al plano (solo cerradas/parciales).">Total distribuido del mes: <b id="barra-total-mes">$0</b></span>
         </div>
         <span class="sp"></span>
         <button type="submit" formaction="{{ route('operativo.distribucion.resumen') }}" formtarget="_blank" style="padding:9px 18px;background:white;border:1px solid #1B3F6E;color:#1B3F6E;border-radius:9px;font-size:13px;cursor:pointer">📄 Ver resumen</button>
@@ -1513,14 +1513,16 @@ function recalc(cod){
 function actualizarBarraGlobal(){
     const el = document.getElementById('barra-total-mes'); if(!el) return;
     let t = 0;
-    document.querySelectorAll('#form-dist input[data-tipo="aplicar"]').forEach(i => t += soloDigitos(i.value));
-    document.querySelectorAll('#form-dist input[data-tipo="bolsa"]').forEach(i => t += parseFloat(i.value||0));
-    document.querySelectorAll('#form-dist .mo-obra-sec [data-mo-monto]').forEach(i => t += soloDigitos(i.value));
-    // Provisión: SOLO de las obras realmente mostradas (del departamento en foco), no de todo DATOS
-    // (que puede traer obras de ambos departamentos e inflar el total).
+    // Solo lo que EN EFECTO se lleva al plano: cerradas/parciales. Las abiertas no suman (no se
+    // contabilizan). Se recorre por obra para poder mirar su estado mostrado.
     document.querySelectorAll('[id^="card-"]').forEach(c => {
-        const cod = c.id.slice(5);
-        if (cod) t += Number((DATOS[cod] || {}).prov || 0);
+        const cod = c.id.slice(5); if (!cod) return;
+        const estInp = document.getElementById('estado-inp-' + cod);
+        if ((estInp ? estInp.value : 'abierta') === 'abierta') return;
+        c.querySelectorAll('input[data-tipo="aplicar"]').forEach(i => t += soloDigitos(i.value));
+        c.querySelectorAll('input[data-tipo="bolsa"]').forEach(i => t += parseFloat(i.value||0));
+        c.querySelectorAll('.mo-obra-sec [data-mo-monto]').forEach(i => t += soloDigitos(i.value));
+        t += Number((DATOS[cod] || {}).prov || 0);
     });
     el.textContent = fmt(t);
     // El panel "Estado del cierre" se recalcula en los MISMOS puntos, pero AISLADO: un fallo del
@@ -1631,8 +1633,9 @@ function cambiarEstado(cod, val){
     const inp=document.getElementById('estado-inp-'+cod); if(inp) inp.value=val;
     const seg=document.getElementById('estado-seg-'+cod);
     if(seg) seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.estado===val));
-    // El panel "Estado del cierre" solo cuenta cerradas/parciales: al cambiar el estado se recalcula.
-    try { if (typeof actualizarEstadoCierre === 'function') actualizarEstadoCierre(); } catch(e){}
+    // La barra "Total distribuido" y el panel solo cuentan cerradas/parciales: al cambiar el estado se
+    // recalculan (actualizarBarraGlobal recalcula también el panel).
+    try { if (typeof actualizarBarraGlobal === 'function') actualizarBarraGlobal(); else if (typeof actualizarEstadoCierre === 'function') actualizarEstadoCierre(); } catch(e){}
 }
 
 /* ===== Provisiones persistentes (se conservan cada mes hasta reversarlas) =====
