@@ -1685,7 +1685,7 @@ class DistribucionCostosController extends Controller
         // —eso "revivía" lo borrado y multiplicaba versiones—: se detiene el guardado y se pide
         // recargar. Solo un alta explícita (sin dist) puede crear una distribución nueva.
         if ($distId && ! $distribucion) {
-            $m = 'Este borrador ya no existe (se eliminó). Recargá la página para seguir.';
+            $m = 'Este borrador ya no existe (se eliminó). Recarga la página para seguir.';
             return $esAuto || $request->wantsJson()
                 ? response()->json(['ok' => false, 'error' => $m, 'motivo' => 'borrador_inexistente'], 409)
                 : back()->with('error', $m);
@@ -1721,7 +1721,7 @@ class DistribucionCostosController extends Controller
         }
 
         if (!$distribucion && !in_array($departamento, ['mantenimiento', 'instalaciones'], true)) {
-            return $responderError('No pude determinar el departamento del plano. Elegí mantenimiento o instalaciones en el filtro de arriba para guardar.');
+            return $responderError('No pude determinar el departamento del plano. Elige mantenimiento o instalaciones en el filtro de arriba para guardar.');
         }
 
         // El cliente puede guardar SIN ?dist (entró por el menú, o abrió la página ANTES de que
@@ -1782,7 +1782,7 @@ class DistribucionCostosController extends Controller
         // autoguardado también mergea (solo toca las obras tocadas; conserva el resto), igual que el
         // guardado manual, para no obligar a recargar y perder lo recién tecleado.
         if ($esAuto && $lockStale && ! $mergeMode) {
-            $m = 'Otra pestaña guardó cambios. Recargá para no pisar su trabajo.';
+            $m = 'Otra pestaña guardó cambios. Recarga para no pisar su trabajo.';
             return response()->json(['ok' => false, 'error' => $m, 'motivo' => 'conflicto', 'stale' => true], 409);
         }
 
@@ -1864,7 +1864,7 @@ class DistribucionCostosController extends Controller
                 $aviso = "No se guardó: este borrador quedaría con {$obrasNuevas} obra(s) (\$"
                     . number_format($totalNuevo, 0, ',', '.') . ") cuando el actual tiene {$obrasPrevias} obra(s) (\$"
                     . number_format($totalPrevio, 0, ',', '.') . "). "
-                    . ($esAuto ? "Retomá el borrador existente desde «Mis distribuciones»." : "¿Seguro que querés reemplazarlo?");
+                    . ($esAuto ? "Retoma el borrador existente desde «Mis distribuciones»." : "¿Seguro que quieres reemplazarlo?");
                 if ($esAuto || $request->wantsJson()) {
                     return response()->json([
                         'ok' => false, 'error' => $aviso, 'shrink' => true,

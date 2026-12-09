@@ -2185,7 +2185,7 @@ document.addEventListener('DOMContentLoaded', function(){
               postGuardado(j);                                     // limpia marcas de lo guardado (merge)
               try { localStorage.removeItem(KEY); } catch (e) {}   // el servidor ya lo tiene
               if (j.conflictos && j.conflictos.length) {
-                  setStatus('⚠ ' + j.conflictos.join(', ') + ' las cambió otra persona (no se sobreescribieron). Revisalas.', '#B45309');
+                  setStatus('⚠ ' + j.conflictos.join(', ') + ' las cambió otra persona (no se sobreescribieron). Revísalas.', '#B45309');
               } else {
                   setStatus('✔ Autoguardado ' + (j.hora || ''), '#15803D');
               }
@@ -2198,21 +2198,21 @@ document.addEventListener('DOMContentLoaded', function(){
               } else if (payload && payload.shrink) {
                   // El autoguardado NUNCA aplica un encogimiento drástico: pausa discreta (sin spam).
                   pausado = true; clearTimeout(tmr);
-                  setStatus('⏸ Autoguardado en pausa: ' + (motivo || 'el borrador quedaría más chico. Retomá desde «Mis distribuciones».'), '#B45309');
+                  setStatus('⏸ Autoguardado en pausa: ' + (motivo || 'el borrador quedaría más chico. Retoma desde «Mis distribuciones».'), '#B45309');
               } else if (payload && payload.stale) {
                   // Otra persona guardó entretanto: NO se pisó su trabajo. Se avisa con un modal claro.
                   stale = true; clearTimeout(tmr);
-                  setStatus('⚠ ' + (motivo || 'Otra persona guardó cambios. Recargá la página.'), '#B45309');
+                  setStatus('⚠ ' + (motivo || 'Otra persona guardó cambios. Recarga la página.'), '#B45309');
                   mostrarModal({
                       titulo: 'Otra persona guardó cambios',
-                      mensaje: 'Otra persona guardó cambios en este borrador. Tus cambios NO se guardaron.\n\nRecargá para ver la versión actual (vas a perder lo que tengas sin guardar) o copiá tus valores antes.',
+                      mensaje: 'Otra persona guardó cambios en este borrador. Tus cambios NO se guardaron.\n\nRecarga para ver la versión actual (vas a perder lo que tengas sin guardar) o copia tus valores antes.',
                       confirmTexto: 'Recargar', cancelTexto: 'Seguir editando',
                       onConfirm: function(){ window.onbeforeunload = null; location.reload(); },
                   });
               } else if (err && err.status === 419) {
                   // Sesión vencida: se detiene el autoguardado y se pide recargar.
                   stale = true; clearTimeout(tmr);
-                  setStatus('⚠ Tu sesión expiró. Recargá la página para seguir guardando.', '#B45309');
+                  setStatus('⚠ Tu sesión expiró. Recarga la página para seguir guardando.', '#B45309');
               } else if (err && err.status === 422) {
                   // No se pudo determinar el departamento (vacío o mezcla): pausa discreta, sin spam.
                   // Se reanuda cuando el usuario cambia algo (p. ej. elige departamento en el filtro).
@@ -2271,7 +2271,7 @@ document.addEventListener('DOMContentLoaded', function(){
     // conflicto entre pestañas. Evita revivir lo borrado y evita multiplicar/pisar versiones.
     function detenerYRecargar(titulo, mensaje){
         stale = true; clearTimeout(tmr);
-        setStatus('⚠ ' + titulo + ' Recargá.', '#B45309');
+        setStatus('⚠ ' + titulo + ' Recarga.', '#B45309');
         mostrarModal({
             titulo: titulo, mensaje: mensaje,
             confirmTexto: 'Recargar', cancelTexto: 'Seguir viendo',
@@ -2284,12 +2284,12 @@ document.addEventListener('DOMContentLoaded', function(){
         const motivo = payload && payload.error;
         if (payload && payload.motivo === 'borrador_inexistente') {
             detenerYRecargar('Este borrador ya no existe.',
-                'Este borrador se eliminó (en otra pestaña o por otra persona). El autoguardado se detuvo para no revivirlo.\n\nRecargá la página; si necesitás, podés empezar un borrador nuevo.');
+                'Este borrador se eliminó (en otra pestaña o por otra persona). El autoguardado se detuvo para no revivirlo.\n\nRecarga la página; si necesitás, puedes empezar un borrador nuevo.');
             return true;
         }
         if (payload && payload.motivo === 'conflicto') {
             detenerYRecargar('Otra pestaña guardó.',
-                (motivo || 'Otra pestaña guardó cambios.') + '\n\nRecargá para no pisar su trabajo.');
+                (motivo || 'Otra pestaña guardó cambios.') + '\n\nRecarga para no pisar su trabajo.');
             return true;
         }
         return false;
@@ -2337,7 +2337,7 @@ document.addEventListener('DOMContentLoaded', function(){
                   mostrarModal({
                       titulo: 'Obras modificadas por otra persona',
                       mensaje: 'Estas obras las cambió otra persona y NO se sobreescribieron:\n\n' + j.conflictos.join(', ')
-                          + '\n\nRevisalas antes de volver a guardarlas. El resto de tu trabajo sí se guardó.',
+                          + '\n\nRevísalas antes de volver a guardarlas. El resto de tu trabajo sí se guardó.',
                       confirmTexto: 'Entendido', cancelTexto: null,
                   });
               } else {
@@ -2359,19 +2359,19 @@ document.addEventListener('DOMContentLoaded', function(){
                   });
               } else if (payload && payload.stale) {
                   stale = true; clearTimeout(tmr);
-                  setStatus('⚠ Otra persona guardó cambios. Recargá.', '#B45309');
+                  setStatus('⚠ Otra persona guardó cambios. Recarga.', '#B45309');
                   mostrarModal({
                       titulo: 'Otra persona guardó cambios',
-                      mensaje: 'Otra persona guardó cambios en este borrador. Tus cambios NO se guardaron.\n\nRecargá para ver la versión actual (vas a perder lo que tengas sin guardar) o copiá tus valores antes.',
+                      mensaje: 'Otra persona guardó cambios en este borrador. Tus cambios NO se guardaron.\n\nRecarga para ver la versión actual (vas a perder lo que tengas sin guardar) o copia tus valores antes.',
                       confirmTexto: 'Recargar', cancelTexto: 'Seguir editando',
                       onConfirm: function(){ window.onbeforeunload = null; location.reload(); },
                   });
               } else if (err && err.status === 419) {
                   stale = true; clearTimeout(tmr);
-                  setStatus('⚠ Tu sesión expiró. Recargá.', '#B45309');
+                  setStatus('⚠ Tu sesión expiró. Recarga.', '#B45309');
                   mostrarModal({
                       titulo: 'Tu sesión expiró',
-                      mensaje: 'Tu sesión expiró. Recargá la página para seguir guardando.',
+                      mensaje: 'Tu sesión expiró. Recarga la página para seguir guardando.',
                       confirmTexto: 'Recargar', cancelTexto: null,
                       onConfirm: function(){ window.onbeforeunload = null; location.reload(); },
                   });
@@ -2379,7 +2379,7 @@ document.addEventListener('DOMContentLoaded', function(){
                   mostrarToast('No se pudo guardar: ' + (motivo || 'elegí un departamento en el filtro de arriba.'), 'error');
                   setStatus('⚠ ' + (motivo || 'Falta el departamento.'), '#B45309');
               } else {
-                  mostrarToast('No se pudo guardar en el servidor. Tus cambios quedaron en este equipo; reintentá.', 'error');
+                  mostrarToast('No se pudo guardar en el servidor. Tus cambios quedaron en este equipo; reinténtalo.', 'error');
                   setStatus('⚠ Sin conexión: guardado solo en este equipo', '#B45309');
               }
           })
@@ -2415,7 +2415,7 @@ document.addEventListener('DOMContentLoaded', function(){
             let avisado = false;
             const avisarOtraPestana = function(){
                 if (avisado) return; avisado = true;
-                try { mostrarToast('⚠ Hay otra pestaña editando este mismo mes/depto. Guardá en una sola para no duplicar versiones.', 'warn'); } catch (e) {}
+                try { mostrarToast('⚠ Hay otra pestaña editando este mismo mes/depto. Guarda en una sola para no duplicar versiones.', 'warn'); } catch (e) {}
                 setStatus('⚠ Otra pestaña edita este mes/depto.', '#B45309');
             };
             ch.onmessage = function(e){
@@ -2553,18 +2553,18 @@ document.addEventListener('DOMContentLoaded', function(){
 
     // Cada paso apunta a un elemento REAL de la pantalla (el primero que exista para el selector).
     var PASOS = [
-        { sel: '#form-filtros', titulo: 'Elegí el período',
-          texto: 'Empezá por acá: departamento, mes y año, y tocá «Filtrar». Si sos supervisor, tu departamento ya viene fijo.' },
+        { sel: '#form-filtros', titulo: 'Elige el período',
+          texto: 'Empieza por aquí: departamento, mes y año, y toca «Filtrar». Si eres supervisor, tu departamento ya viene fijo.' },
         { sel: '#barra-superior .bolsa', titulo: 'Las bolsas de área',
-          texto: 'Son el ORIGEN del costo de cada área. Tocá una para ver su detalle por cuenta. Desde acá se reparte hacia las OT.' },
-        { sel: '[id^="distbtn-"]', titulo: 'Abrí la OT para repartir',
-          texto: 'Cada tarjeta es una orden (OT). Tocá «⊕ Distribuir costos» para desplegar su detalle: ahí escribís cuánto costo reconocés.' },
+          texto: 'Son el ORIGEN del costo de cada área. Toca una para ver su detalle por cuenta. Desde aquí se reparte hacia las OT.' },
+        { sel: '[id^="distbtn-"]', titulo: 'Abre la OT para repartir',
+          texto: 'Cada tarjeta es una orden (OT). Toca «⊕ Distribuir costos» para desplegar su detalle: ahí escribes cuánto costo reconoces.' },
         { sel: '#btn-aplicar-todo', titulo: 'Aplicar todo el pendiente',
-          texto: 'Precarga el saldo completo por aplicar y vos lo ajustás hacia abajo. También podés escribir el valor a mano en «a aplicar».' },
+          texto: 'Precarga el saldo completo por aplicar y tú lo ajustas hacia abajo. También puedes escribir el valor a mano en «a aplicar».' },
         { sel: '.dist-actionbar', titulo: 'Guardar y enviar',
-          texto: 'Tu trabajo se autoguarda solo mientras editás. Al terminar el mes, «💾 Guardar · generar plano» lo envía a contabilidad. Varias personas pueden trabajar el mismo mes sin pisarse.' },
-        { sel: '#btn-guia-dist', titulo: '¿Te perdés? Volvé acá',
-          texto: 'Podés repetir este recorrido cuando quieras con este botón. ¡Listo para empezar!' },
+          texto: 'Tu trabajo se guarda solo mientras editas. Al terminar el mes, «💾 Guardar · generar plano» lo envía a contabilidad. Varias personas pueden trabajar el mismo mes sin pisarse.' },
+        { sel: '#btn-guia-dist', titulo: '¿Te perdiste? Vuelve aquí',
+          texto: 'Puedes repetir este recorrido cuando quieras con este botón. ¡Listo para empezar!' },
     ];
 
     var mask, hole, pop, pasos = [], i = 0;

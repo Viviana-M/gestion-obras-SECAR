@@ -283,15 +283,15 @@
         <h2 style="font-size:18px;font-weight:800;color:#1B3F6E;margin:0 0 4px">Renovamos «{{ $titulo }}»</h2>
         <p style="font-size:13px;color:#6B7280;margin:0 0 14px">Acá vas a poder consultar, rápido y claro:</p>
         <ul style="list-style:none;padding:0;margin:0 0 16px;display:flex;flex-direction:column;gap:10px">
-            <li style="display:flex;gap:10px;font-size:13px;color:#374151"><span style="font-size:16px">📊</span><span>El <b>esquema de costos</b> de cada obra: tocá <b>«Ver esquema de costos»</b> en la tarjeta (o <b>«Expandir todos»</b> arriba).</span></li>
+            <li style="display:flex;gap:10px;font-size:13px;color:#374151"><span style="font-size:16px">📊</span><span>El <b>esquema de costos</b> de cada obra: toca <b>«Ver esquema de costos»</b> en la tarjeta (o <b>«Expandir todos»</b> arriba).</span></li>
             <li style="display:flex;gap:10px;font-size:13px;color:#374151"><span style="font-size:16px">🟢</span><span>El <b>margen</b> con semáforo y el <b>estado</b> de la obra (Abierta / Parcial).</span></li>
-            <li style="display:flex;gap:10px;font-size:13px;color:#374151"><span style="font-size:16px">✅</span><span>Marcá <b>varios proyectos</b> para ver un subtotal y descargar a Excel solo esos.</span></li>
-            <li style="display:flex;gap:10px;font-size:13px;color:#374151"><span style="font-size:16px">🧹</span><span>Usá <b>«Ocultar proyectos en $0»</b> para ver solo los que tienen movimiento.</span></li>
+            <li style="display:flex;gap:10px;font-size:13px;color:#374151"><span style="font-size:16px">✅</span><span>Marca <b>varios proyectos</b> para ver un subtotal y descargar a Excel solo esos.</span></li>
+            <li style="display:flex;gap:10px;font-size:13px;color:#374151"><span style="font-size:16px">🧹</span><span>Usa <b>«Ocultar proyectos en $0»</b> para ver solo los que tienen movimiento.</span></li>
         </ul>
         <div style="display:flex;justify-content:flex-end;gap:8px">
             <button type="button" onclick="cerrarGuia()" style="padding:10px 20px;background:#1B3F6E;color:#fff;border:none;border-radius:9px;font-size:14px;font-weight:700;cursor:pointer">Entendido 👍</button>
         </div>
-        <div style="font-size:11px;color:#9CA3AF;text-align:center;margin-top:10px">Podés volver a abrir esta guía con el botón <b>❔ Guía</b>.</div>
+        <div style="font-size:11px;color:#9CA3AF;text-align:center;margin-top:10px">Puedes volver a abrir esta guía con el botón <b>❔ Guía</b>.</div>
     </div>
 </div>
 
