@@ -86,6 +86,35 @@ class DistribucionUniversoTest extends TestCase
     }
 
     #[Test]
+    public function una_ot_facturada_en_mes_anterior_sin_costo_sigue_visible(): void
+    {
+        // "OT facturada sin costo": facturó en un mes ANTERIOR (ingreso acumulado), este mes no tiene
+        // saldo 1420 ni ingreso del mes ni ficha activa. Sigue ABIERTA/PARCIAL, así que DEBE verse.
+        $this->rf('C0061', 'Ingreso', 1200000, '41350100', 5, 2026); // ingreso en MAYO (antes del corte)
+        $this->rf('C0001', 'Costos por aplicar', -100, '14200105');   // ancla para la lista
+
+        $html = $this->actingAs($this->operador())
+            ->get('/operativo/distribucion?mes=7&anio=2026&departamento=mantenimiento')
+            ->assertOk()->getContent();
+
+        $this->assertStringContainsString('id="card-C0061"', $html);
+    }
+
+    #[Test]
+    public function una_obra_marcada_abierta_a_mano_sin_actividad_aparece(): void
+    {
+        // Sin ingreso, sin costo, sin ficha: solo marcada ABIERTA en ObraEstado. Debe verse.
+        \App\Models\ObraEstado::create(['codigo_proyecto' => 'C0062', 'estado' => 'abierta']);
+        $this->rf('C0001', 'Costos por aplicar', -100, '14200105'); // ancla
+
+        $html = $this->actingAs($this->operador())
+            ->get('/operativo/distribucion?mes=7&anio=2026&departamento=mantenimiento')
+            ->assertOk()->getContent();
+
+        $this->assertStringContainsString('id="card-C0062"', $html);
+    }
+
+    #[Test]
     public function una_obra_cerrada_ya_trabajada_en_el_borrador_sigue_apareciendo(): void
     {
         $op = $this->operador();

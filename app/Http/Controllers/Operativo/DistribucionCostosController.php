@@ -496,20 +496,29 @@ class DistribucionCostosController extends Controller
         }
 
         // Universo ampliado de órdenes: además de las que tienen saldo en 1420 (arriba), traer también
-        // las que tienen INGRESO en el período y las ACTIVAS en el maestro (ficha activa). Así aparecen
-        // las órdenes NO cerradas aunque no tengan saldo 1420. Las que aún no estén en $obras se crean en
-        // 0 (nuevaObra las deja neutras: no alteran bolsa ni márgenes). Se saltan las bolsas (UN) y las
-        // bolsas de apoyo excluidas; el estado 'cerrada' se descarta después, en el filtro.
-        // Las bolsas de área (UN) son el ORIGEN del costo, no obras: nunca entran a la lista.
+        // TODA orden que siga ABIERTA o PARCIAL al corte, tenga o no ingreso y tenga o no costo. El criterio
+        // es el ESTADO de la orden, no el saldo: una OT facturada hace meses sin costo este mes sigue abierta
+        // y DEBE verse. Las que aún no estén en $obras se crean en 0 (nuevaObra las deja neutras: no alteran
+        // bolsa ni márgenes). Se saltan las bolsas (UN) y las bolsas de apoyo excluidas; el estado 'cerrada'
+        // se descarta después, en el filtro. Las bolsas de área (UN) son el ORIGEN del costo, no obras.
         $bolsaCodigos = array_flip(UnBolsa::codigos());
         // La ampliación aplica a la vista ACUMULADA (la que usa el cliente). La vista 'mes' conserva su
         // semántica: solo las órdenes con movimiento de cuenta 14 en ese mes.
         if ($vista !== 'mes') {
-            // Ingreso DEL PERÍODO (mes que se distribuye) + maestro activo. No se usa el ingreso
-            // acumulado histórico: una orden ya saldada (sin costo pendiente ni ficha activa) no debe
-            // reaparecer cada mes solo por haber facturado alguna vez.
-            $codigosExtra = collect($ingresoMes->keys())
+            // Fuentes del universo de órdenes NO cerradas (con o sin ingreso, con o sin costo):
+            //  (1) ingreso ACUMULADO al corte → facturó alguna vez y no se ha saldado/cerrado ("OT
+            //      facturada sin costo"), antes quedaba invisible por exigir ingreso DEL MES;
+            //  (2) ficha activa en el maestro;
+            //  (3) estado operativo (ForecastOperativo) y (4) estado manual (ObraEstado) que NO sean cierre
+            //      TOTAL: así una OT marcada abierta/parcial —o cerrada_parcial, que sigue teniendo parte
+            //      abierta— aparece aunque no tenga ingreso ni costo todavía.
+            // El estado real se recalcula por obra más abajo; solo las 'cerrada' totales caen en el filtro,
+            // así que ser levemente incluyente aquí es inocuo (una que termine cerrada se descarta sola).
+            $esCerrado = fn ($est) => in_array($est, ['cerrada', 'cerrada_total'], true);
+            $codigosExtra = collect($ingresoAcum->keys())
                 ->merge($fichas->filter(fn ($f) => (bool) $f->activa)->keys())
+                ->merge($estadosObra->reject($esCerrado)->keys())
+                ->merge($estadoManual->reject($esCerrado)->keys())
                 ->unique();
             foreach ($codigosExtra as $cod) {
                 $cod = (string) $cod;
