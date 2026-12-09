@@ -76,4 +76,35 @@ class CostosDistribuidosSoloCerradasParcialesTest extends TestCase
         $pd = $resp->viewData('porDistribuirPorDepto');
         $this->assertEqualsWithDelta(5_000_000, (float) ($pd['mantenimiento'] ?? 0), 1);
     }
+
+    #[Test]
+    public function el_informe_congelado_lista_solo_cerradas_parciales(): void
+    {
+        $d = Distribucion::create([
+            'mes' => 7, 'anio' => 2026, 'departamento' => 'mantenimiento', 'tipo' => 'obras',
+            'version' => 1, 'estado' => 'enviado', 'edicion_habilitada' => false, 'reemplazada' => false,
+        ]);
+        ObraEstado::create(['codigo_proyecto' => 'C-PAR', 'estado' => 'parcial']);
+        AplicacionCosto::create(['distribucion_id' => $d->id, 'mes' => 7, 'anio' => 2026, 'codigo_proyecto' => 'C-PAR',
+            'cuenta_14' => '14200105', 'cuenta_61' => '61300105', 'categoria' => 'MAT', 'nombre' => 'c',
+            'monto_aplicar' => 1_000_000, 'es_provision' => false, 'estado' => 'ok']);
+        // C-ABI: abierta (sin estado, sin ingreso) con inventario distribuido → NO debe listarse.
+        AplicacionCosto::create(['distribucion_id' => $d->id, 'mes' => 7, 'anio' => 2026, 'codigo_proyecto' => 'C-ABI',
+            'cuenta_14' => '14200105', 'cuenta_61' => '61300105', 'categoria' => 'MAT', 'nombre' => 'c',
+            'monto_aplicar' => 2_000_000, 'es_provision' => false, 'estado' => 'ok']);
+
+        $v = \App\Models\DistribucionVersion::create([
+            'distribucion_id' => $d->id, 'evento' => 'enviado', 'user_id' => $this->operador()->id, 'user_nombre' => 'X',
+            'snapshot' => ['mes' => 7, 'anio' => 2026, 'departamento' => 'mantenimiento',
+                'todo' => ['ingreso' => 0, 'cat' => [], 'costo_total' => 0, 'mc_pesos' => 0, 'mc_pct' => null],
+                'tabla' => [], 'tipos' => [], 'categorias' => []],
+        ]);
+
+        $resp = $this->actingAs($this->operador())
+            ->get(route('operativo.distribucion.version', $v->id))->assertOk();
+
+        $cods = collect($resp->viewData('detalleObras')['obras'] ?? [])->pluck('codigo')->all();
+        $this->assertContains('C-PAR', $cods);
+        $this->assertNotContains('C-ABI', $cods); // abierta: fuera del informe
+    }
 }
