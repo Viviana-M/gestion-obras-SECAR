@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\ManoObraDirecta;
 use App\Models\RegistroFinanciero;
 use App\Services\ReconciliacionSecarService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -86,6 +87,27 @@ class ReconciliacionSecarTest extends TestCase
         $this->assertEqualsWithDelta(-50, $this->sum('222'), 0.01); // B queda -50
         $this->assertEqualsWithDelta(0,   $this->sum(ReconciliacionSecarService::SECAR_NIT), 0.01); // SECAR en 0
         $this->assertEqualsWithDelta(-80, $this->sum('444'), 0.01); // D (octubre) intacto pendiente
+    }
+
+    public function test_apoyo_se_cruza_primero_aunque_secar_no_alcance(): void
+    {
+        // SECAR corto: solo alcanza para uno. Un operativo con cargo MÁS ANTIGUO y una persona de
+        // apoyo con cargo más nuevo. Sin prioridad, el FIFO cruzaría al operativo y dejaría al apoyo
+        // (seguiría apareciendo). Con prioridad, el apoyo se cruza primero y queda en cero.
+        ManoObraDirecta::create(['cedula' => '66903692', 'nombre' => 'RODRIGUEZ SANCHEZ NUBIA', 'activo' => true]);
+        $this->mo('MTO00099', '14200506', '999', 'OPERATIVO VIEJO', -300, 1, '20260115'); // más antiguo
+        $this->mo('MTO00099', '14200506', '66903692', 'RODRIGUEZ SANCHEZ NUBIA', -100, 8, '20260815'); // apoyo, más nuevo
+        $this->mo('MTO00099', '14200506', ReconciliacionSecarService::SECAR_NIT, 'SECAR', 100, 9, '20260930'); // corto
+
+        $svc = new ReconciliacionSecarService();
+        $plan = $svc->planificar(2026, 10, ['MTO00099'], ['14200506']);
+
+        $this->assertEquals(0, $plan['resumen']['apoyo_queda']);   // apoyo totalmente cruzado
+        $this->assertEquals(100, $plan['resumen']['apoyo_cruza']);
+
+        $svc->aplicar($plan['ajustes'], 2026, 10);
+        $this->assertEqualsWithDelta(0, $this->sum('66903692'), 0.01);  // apoyo en cero -> NO aparece
+        $this->assertEqualsWithDelta(-300, $this->sum('999'), 0.01);    // operativo intacto (SECAR no alcanzó)
     }
 
     public function test_aplicar_es_idempotente(): void
