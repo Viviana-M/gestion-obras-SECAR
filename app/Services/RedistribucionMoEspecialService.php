@@ -42,7 +42,7 @@ class RedistribucionMoEspecialService
      *
      * @return array<string, array{cedula:string,nombre:string,directo:float,ss:float,total:float,buckets:array}>
      */
-    public function costoPorPersona(int $mes, int $anio, $maestro = null): array
+    public function costoPorPersona(int $mes, int $anio, $maestro = null, bool $porFecha = false): array
     {
         // Por defecto, el personal de apoyo (ManoObraDirecta). Se puede pasar otro maestro con
         // el mismo contrato (cédula + nombre), p. ej. Terceros de mano de obra (mano de obra directa).
@@ -79,7 +79,18 @@ class RedistribucionMoEspecialService
             $directo = RegistroFinanciero::where('cuenta_mayor', 'Costos por aplicar')
                 ->whereIn('cuenta_contable', $cuentasMO)
                 ->whereIn('codigo_proyecto', $bolsas)
-                ->where('mes', $mes)->where('anio', $anio)
+                // Por FECHA del documento (lo que ve el usuario en la bolsa) o por período grabado (mes/año).
+                // En modo FECHA: la fecha del documento cae en el mes; y si la línea no trae fecha, se cae al
+                // período grabado (así no se pierde nada por falta de fecha).
+                ->when($porFecha,
+                    fn ($q) => $q->where(function ($w) use ($anio, $mes) {
+                        $w->where(function ($x) use ($anio, $mes) {
+                            $x->whereYear('fecha_docto', $anio)->whereMonth('fecha_docto', $mes);
+                        })->orWhere(function ($x) use ($anio, $mes) {
+                            $x->whereNull('fecha_docto')->where('mes', $mes)->where('anio', $anio);
+                        });
+                    }),
+                    fn ($q) => $q->where('mes', $mes)->where('anio', $anio))
                 ->selectRaw('codigo_proyecto as un, cuenta_contable as cuenta, tercero_dcto, razon_social, SUM(estado_er) as saldo')
                 ->groupBy('codigo_proyecto', 'cuenta_contable', 'tercero_dcto', 'razon_social')
                 ->get();
@@ -489,7 +500,10 @@ class RedistribucionMoEspecialService
      */
     public function movimientosRedistribucion(int $mes, int $anio): array
     {
-        $costo = $this->costoPorPersona($mes, $anio);
+        // El reverso agrupa la MO de apoyo por la FECHA del documento (lo que el usuario ve en la bolsa),
+        // no por el período grabado: así, lo que tiene fecha del mes se reversa en ese mes aunque haya
+        // quedado con otro período al cargar (p. ej. junto con una carga de saldos).
+        $costo = $this->costoPorPersona($mes, $anio, null, true);
         $homol = Homologacion::mapaEn(Homologacion::periodo($anio, $mes));
 
         $mov = [];

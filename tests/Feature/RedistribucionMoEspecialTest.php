@@ -249,6 +249,31 @@ class RedistribucionMoEspecialTest extends TestCase
     }
 
     #[Test]
+    public function el_reverso_toma_la_mo_por_fecha_aunque_el_periodo_sea_viejo(): void
+    {
+        // Caso real SECAR: el salario tiene FECHA de octubre 2026 pero quedó grabado con PERÍODO 10/2025
+        // (entró junto con una carga de saldos). El reverso debe tomarlo por la FECHA, no por el período.
+        $this->homologarMO('14200506');
+        ManoObraDirecta::create(['cedula' => '94043151', 'nombre' => 'VALENCIA VILLABONA ARLEY', 'activo' => true]);
+        RegistroFinanciero::create([
+            'codigo_proyecto' => 'MTO00099', 'nombre_proyecto' => 'Mantenimiento administración',
+            'cuenta_contable' => '14200506', 'cuenta_mayor' => 'Costos por aplicar',
+            'tercero_dcto' => '94043151', 'razon_social' => 'VALENCIA VILLABONA ARLEY',
+            'estado_er' => -1035000, 'valor_debito' => 0, 'valor_credito' => 0,
+            'mes' => 10, 'anio' => 2025, 'fecha_docto' => '2026-10-31', // período viejo, fecha de octubre
+        ]);
+
+        $svc = new RedistribucionMoEspecialService();
+        // Por PERÍODO (octubre 2026) no aparece (quedó en 2025):
+        $this->assertEqualsWithDelta(0, $svc->costoPorPersona(10, 2026)['94043151']['total'] ?? 0, 1);
+        // Pero el reverso (que va por FECHA) SÍ lo toma en octubre 2026:
+        $mov = $svc->movimientosRedistribucion(10, 2026);
+        $this->assertNotEmpty($mov);
+        $total = array_sum(array_map(fn ($m) => (float) $m['monto'], $mov));
+        $this->assertEqualsWithDelta(1035000, $total, 1);
+    }
+
+    #[Test]
     public function el_plano_reclasifica_14_a_61_por_la_un_del_cierre(): void
     {
         // ARLEY con MO ya distribuida por el cierre en DOS UN. El plano reclasifica su MO completa
