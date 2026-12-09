@@ -981,10 +981,12 @@ function toggleMoPersona(head){
 /* Abre/cierra el panel de "Mano de obra" (personal por aplicar) dentro de la zona de la bolsa. */
 function toggleMoPanel(dep){
     const e = document.getElementById('mo-panel-'+dep); if(!e) return;
-    const mostrar = (e.style.display === 'none' || !e.style.display);
-    e.style.display = mostrar ? '' : 'none';
-    document.querySelectorAll('.caret-mo-'+dep).forEach(x => x.textContent = mostrar ? '▾' : '▸');
-    if (mostrar) e.scrollIntoView({behavior:'smooth', block:'nearest'});
+    // Detectar si está OCULTO con el estilo real: antes `!e.style.display` tomaba el '' (mostrado) como
+    // oculto y el panel se quedaba abierto sin poder cerrarse. Mostrar con '' conserva el display del CSS.
+    const oculto = (e.style.display === 'none' || getComputedStyle(e).display === 'none');
+    e.style.display = oculto ? '' : 'none';
+    document.querySelectorAll('.caret-mo-'+dep).forEach(x => x.textContent = oculto ? '▾' : '▸');
+    if (oculto) e.scrollIntoView({behavior:'smooth', block:'nearest'});
 }
 
 /* Normaliza texto para filtrar: minúsculas y sin acentos. */
