@@ -334,18 +334,20 @@ function filaDato(label, valor, color) {
 }
 
 function tarjetaAnio(anio, ing, cos, apl, colorTitulo) {
-    const util = ing - cos - apl;
-    const pct  = ing > 0 ? util / ing * 100 : null;
-    const mar  = pct === null ? '—' : pct.toFixed(1) + '%';
-    const utilColor = util >= 0 ? VERDE : ROJO;
-    const marColor  = pct === null ? GRIS : (pct >= 0 ? VERDE : ROJO);
+    const recon = ing - cos;        // margen RECONOCIDO (operativo del mes, sin restar inventario)
+    const util  = ing - cos - apl;  // margen TRAS APLICAR INVENTARIO (descuenta el 1420 del mes)
+    const pctR  = ing > 0 ? recon / ing * 100 : null;
+    const pct   = ing > 0 ? util  / ing * 100 : null;
+    const colR  = pctR === null ? GRIS : (pctR >= 0 ? VERDE : ROJO);
+    const colU  = pct  === null ? GRIS : (pct  >= 0 ? VERDE : ROJO);
+    const mar = (m, p) => fmtCOP(m) + (p === null ? '' : ' · ' + p.toFixed(1) + '%');
     return `<div style="flex:1;background:#F9FAFB;border-radius:10px;padding:12px 14px">
         <div style="font-size:12px;font-weight:600;color:${colorTitulo};margin-bottom:6px">${anio}</div>
         ${filaDato('Ingreso', fmtCOP(ing), '#1B3F6E')}
         ${filaDato('Costo aplicado', fmtCOP(cos), '#DC2626')}
+        ${filaDato('Margen reconocido', mar(recon, pctR), colR)}
         ${filaDato('Inv. tránsito', fmtCOP(apl), '#D97706')}
-        ${filaDato('Utilidad', fmtCOP(util), utilColor)}
-        ${filaDato('Margen', mar, marColor)}
+        ${filaDato('Margen tras aplicar inv.', mar(util, pct), colU)}
     </div>`;
 }
 
@@ -355,6 +357,12 @@ function abrirMes(i) {
         `<div style="display:flex;gap:10px">
             ${tarjetaAnio(anio1, ing1[i], cos1[i], apl1[i], '#94A3B8')}
             ${tarjetaAnio(anio2, ing2[i], cos2[i], apl2[i], '#1B3F6E')}
+        </div>
+        <div style="font-size:10.5px;color:#9CA3AF;margin-top:10px;line-height:1.45">
+            <b>Margen reconocido</b> = ingreso − costo aplicado (lo operativo del mes).
+            <b>Tras aplicar inv.</b> descuenta además el inventario en tránsito que entró ese mes (saldo 1420
+            que aún se está distribuyendo), por eso un mes con mucha carga puede verse negativo aunque lo
+            operativo esté bien. El puntito verde/rojo del gráfico usa el margen "tras aplicar inv.".
         </div>`;
     document.getElementById('modal-grafico').style.display = 'flex';
 }
