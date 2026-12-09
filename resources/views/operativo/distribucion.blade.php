@@ -1734,7 +1734,7 @@ function asignarBolsa(cod){
     const inp = document.getElementById('asignbolsa-monto-'+cod);
     if(!sel || !inp) return;
     const bolsa = sel.value;
-    let monto = Math.round(parseFloat(inp.value||0));
+    let monto = soloDigitos(inp.value); // el input ahora trae miles con puntos ("1.500.000")
     if(!bolsa){ alert('Elige Otros costos.'); return; }
     if(!(monto>0)){ alert('Escribe un monto mayor a 0.'); return; }
     const disp = Math.max(0, dispBolsa[bolsa] || 0);

@@ -741,9 +741,17 @@ class DistribucionCostosController extends Controller
             // Bolsas de apoyo (ADM00099, …): nunca son obras de distribución, en ninguna vista.
             if (in_array($o['codigo'], self::BOLSAS_APOYO_EXCLUIDAS, true)) return false;
             // Las órdenes CERRADas quedan fuera de la distribución base (las cerradas con saldo viven en
-            // Contabilidad → Proyectos inactivos con saldo). EXCEPCIÓN: si la obra YA se trabajó en ESTE
-            // borrador, se conserva (cerrada / solo lectura) para no perder la trazabilidad de lo distribuido.
-            if ($o['estado'] === 'cerrada' && !isset($enBorrador[$o['codigo']])) return false;
+            // Contabilidad → Proyectos inactivos con saldo). EXCEPCIONES en las que SÍ se conservan:
+            //  - si la obra YA se trabajó en ESTE borrador (trazabilidad de lo distribuido), o
+            //  - si tiene MOVIMIENTO DEL MES EN CURSO (ingreso o costo aplicado este mes): se necesita
+            //    para calcular el valor total del mes. Las cerradas de meses anteriores (sin movimiento
+            //    este mes) sí se omiten.
+            if ($o['estado'] === 'cerrada'
+                && ! isset($enBorrador[$o['codigo']])
+                && abs((float) ($o['ingreso_mes'] ?? 0)) <= 0.5
+                && abs((float) ($o['costo_apl_mes'] ?? 0)) <= 0.5) {
+                return false;
+            }
             if ($tipo !== 'todos' && $o['tipo'] !== $tipo) return false;
             if ($estadoFiltro !== 'todos' && $o['estado'] !== $estadoFiltro) return false;
 

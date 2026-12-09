@@ -477,7 +477,7 @@
                 </div>
                 <div style="flex:1;min-width:110px">
                     <label style="font-size:10px;color:#6B7280;display:block">Monto</label>
-                    <input type="number" id="asignbolsa-monto-{{ $cod }}" min="0" step="1" placeholder="0" style="width:100%;padding:6px;border:1px solid #FDE68A;border-radius:6px;font-size:11px">
+                    <input type="text" inputmode="numeric" id="asignbolsa-monto-{{ $cod }}" placeholder="0" oninput="moFmtMonto(this)" style="width:100%;padding:6px;border:1px solid #FDE68A;border-radius:6px;font-size:11px;text-align:right">
                 </div>
                 <button type="button" onclick="asignarBolsa('{{ $cod }}')" style="padding:7px 14px;background:#D97706;color:white;border:none;border-radius:6px;font-size:11px;cursor:pointer">Asignar</button>
             </div>

@@ -83,10 +83,10 @@ class EstadoObraPorIngresoTest extends TestCase
     }
 
     #[Test]
-    public function una_obra_cerrada_conserva_su_estado_aunque_tenga_ingreso(): void
+    public function una_obra_cerrada_con_ingreso_del_mes_aparece_para_totalizar(): void
     {
-        // Obra cerrada totalmente: ya NO aparece en la distribución (las cerradas quedan fuera; las
-        // cerradas con saldo viven en Contabilidad → Proyectos inactivos con saldo).
+        // Requerimiento de Operaciones: una obra cerrada CON ingreso del mes en curso SÍ aparece en la
+        // distribución (se necesita para calcular el valor total del mes). Conserva su estado "cerrada".
         ProyectoCerrado::create([
             'codigo_proyecto' => 'MOB07003', 'tipo_cierre' => 'total',
             'user_id' => User::factory()->create()->id,
@@ -98,26 +98,48 @@ class EstadoObraPorIngresoTest extends TestCase
             ->get('/operativo/distribucion?mes=7&anio=2026&departamento=mantenimiento');
 
         $resp->assertStatus(200);
-        $resp->assertDontSee('id="card-MOB07003"', false);
+        $resp->assertSee('id="card-MOB07003"', false); // ahora visible (ingreso del mes)
+        $resp->assertSee('name="estado_obra[MOB07003]" id="estado-inp-MOB07003" value="cerrada"', false);
     }
 
     #[Test]
-    public function el_cierre_contable_manda_sobre_el_estado_manual_y_el_saldo(): void
+    public function una_obra_cerrada_sin_movimiento_del_mes_sigue_fuera(): void
     {
-        // El cierre contable manda sobre el ObraEstado manual "abierta" y el residuo de saldo: la obra
-        // se resuelve como CERRADA y, por serlo, queda FUERA de la distribución (no se reabre).
+        // Cerrada cuyo único movimiento es de un mes ANTERIOR (ingreso en junio), sin ingreso ni costo
+        // este mes: no hace falta para el mes en curso → queda fuera.
+        ProyectoCerrado::create([
+            'codigo_proyecto' => 'MOB07005', 'tipo_cierre' => 'total',
+            'user_id' => User::factory()->create()->id,
+        ]);
+        $this->rf('MOB07005', 'Ingreso', 5000, 6, 2026, '41350100');     // ingreso en junio (mes anterior)
+        $this->rf('MOB07001', 'Costos por aplicar', -100, 6, 2026, '14200105'); // ancla
+
+        $resp = $this->actingAs($this->operador())
+            ->get('/operativo/distribucion?mes=7&anio=2026&departamento=mantenimiento');
+
+        $resp->assertStatus(200);
+        $resp->assertDontSee('id="card-MOB07005"', false);
+    }
+
+    #[Test]
+    public function el_cierre_contable_manda_sobre_el_estado_manual(): void
+    {
+        // El cierre contable (ProyectoCerrado) manda sobre el ObraEstado manual "abierta": la obra se
+        // resuelve como CERRADA. Con el nuevo requerimiento, al tener ingreso del mes aparece para
+        // totalizar, pero su estado sigue siendo "cerrada" (el cierre contable manda, no se reabre sola).
         ProyectoCerrado::create([
             'codigo_proyecto' => 'MOB07004', 'tipo_cierre' => 'total',
             'user_id' => User::factory()->create()->id,
         ]);
         ObraEstado::create(['codigo_proyecto' => 'MOB07004', 'estado' => 'abierta']);
         $this->rf('MOB07004', 'Ingreso', 5000, 7, 2026, '41350100');
-        $this->rf('MOB07004', 'Costos por aplicar', -100, 6, 2026, '14200105'); // residuo de saldo
+        $this->rf('MOB07004', 'Costos por aplicar', -100, 6, 2026, '14200105');
 
         $resp = $this->actingAs($this->operador())
             ->get('/operativo/distribucion?mes=7&anio=2026&departamento=mantenimiento');
 
         $resp->assertStatus(200);
-        $resp->assertDontSee('id="card-MOB07004"', false);
+        $resp->assertSee('id="card-MOB07004"', false);
+        $resp->assertSee('name="estado_obra[MOB07004]" id="estado-inp-MOB07004" value="cerrada"', false);
     }
 }

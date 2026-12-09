@@ -146,6 +146,41 @@ class DistribucionUniversoTest extends TestCase
     }
 
     #[Test]
+    public function una_cerrada_con_movimiento_del_mes_aparece_para_totalizar(): void
+    {
+        // GM cerrada (ProyectoCerrado) pero con INGRESO del mes en curso: debe aparecer en la
+        // distribución para poder calcular el valor total del mes. (nuevo=1 = sin retomar borrador,
+        // así que no aparece por la excepción de "ya trabajada en el borrador", sino por el movimiento.)
+        $op = $this->operador();
+        ProyectoCerrado::create(['codigo_proyecto' => 'GM000048', 'tipo_cierre' => 'total', 'user_id' => $op->id]);
+        $this->rf('GM000048', 'Ingreso', 1_500_000, '41350100', 7, 2026); // ingreso del mes en curso
+        $this->rf('C0001', 'Costos por aplicar', -100, '14200105');        // ancla para la lista
+
+        $html = $this->actingAs($this->admin())
+            ->get('/operativo/distribucion?mes=7&anio=2026&nuevo=1')
+            ->assertOk()->getContent();
+
+        $this->assertStringContainsString('id="card-GM000048"', $html);
+    }
+
+    #[Test]
+    public function una_cerrada_solo_con_movimiento_de_meses_anteriores_no_aparece(): void
+    {
+        // GM cerrada cuyo único movimiento es de un mes ANTERIOR (ingreso en mayo), sin ingreso ni costo
+        // este mes: NO hace falta en la distribución del mes en curso → no debe aparecer.
+        $op = $this->operador();
+        ProyectoCerrado::create(['codigo_proyecto' => 'GM000060', 'tipo_cierre' => 'total', 'user_id' => $op->id]);
+        $this->rf('GM000060', 'Ingreso', 1_200_000, '41350100', 5, 2026); // ingreso en MAYO (mes anterior)
+        $this->rf('C0001', 'Costos por aplicar', -100, '14200105');        // ancla para la lista
+
+        $html = $this->actingAs($this->admin())
+            ->get('/operativo/distribucion?mes=7&anio=2026&nuevo=1')
+            ->assertOk()->getContent();
+
+        $this->assertStringNotContainsString('id="card-GM000060"', $html);
+    }
+
+    #[Test]
     public function una_ficha_inactiva_sin_actividad_no_aparece(): void
     {
         FichaProyecto::create(['codigo_proyecto' => 'C0070', 'nombre_obra' => 'Inactiva', 'activa' => false]);
