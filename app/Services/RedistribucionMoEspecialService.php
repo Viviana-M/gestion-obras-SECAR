@@ -574,12 +574,13 @@ class RedistribucionMoEspecialService
             'maestro' => $maestro->count(),
             'aportes' => (int) AutoliquidacionAporte::where('mes', $mes)->where('anio', $anio)->count(),
             'aportes_monto' => (float) AutoliquidacionAporte::where('mes', $mes)->where('anio', $anio)->sum('aporte_empresa'),
-            'pend_cruza' => 0, 'pend_cruza_monto' => 0.0,
+            // Lo que importa para el reverso: SOLO las personas de apoyo (las que CRUZAN con el maestro).
+            'pend_cruza' => 0, 'pend_cruza_monto' => 0.0,                 // apoyo con costo pendiente este mes
+            'favor_cruza' => 0, 'favor_cruza_monto' => 0.0, 'ejemplos_favor_cruza' => [], // apoyo con saldo a favor
+            'cruza_acum' => 0, 'cruza_acum_monto' => 0.0,                 // apoyo con pendiente ACUMULADO al corte
+            // Informativo: terceros que NO cruzan = mano de obra DIRECTA (operación), no de apoyo. NO se agregan.
             'pend_nocruza' => 0, 'pend_nocruza_monto' => 0.0, 'ejemplos_nocruza' => [],
             'a_favor' => 0, 'a_favor_monto' => 0.0, 'ejemplos_favor' => [],
-            // Mismo cálculo pero ACUMULADO al corte (meses anteriores + el mes): para detectar que el
-            // salario de apoyo EXISTA y cruce, pero no en el mes exacto que toma el reverso.
-            'cruza_acum' => 0, 'cruza_acum_monto' => 0.0,
         ];
 
         if (empty($bolsas) || empty($cuentasMO)) {
@@ -597,13 +598,19 @@ class RedistribucionMoEspecialService
         foreach ($filas as $r) {
             $saldo = (float) $r->saldo;
             $nom = trim((string) $r->razon_social) ?: trim((string) $r->tercero_dcto);
+            $esApoyo = $this->cruzar($r->tercero_dcto, $r->razon_social, $porCed, $porNom) !== null;
             if ($saldo > 0.005) {
-                // Saldo a favor (contrario): el reverso NO lo procesa (solo toma costo pendiente, negativo).
-                $d['a_favor']++; $d['a_favor_monto'] += $saldo;
-                if (count($d['ejemplos_favor']) < 4) $d['ejemplos_favor'][] = $nom;
+                // Saldo a favor (positivo): el reverso NO lo procesa (solo toma costo pendiente, negativo).
+                if ($esApoyo) {
+                    $d['favor_cruza']++; $d['favor_cruza_monto'] += $saldo;
+                    if (count($d['ejemplos_favor_cruza']) < 4) $d['ejemplos_favor_cruza'][] = $nom;
+                } else {
+                    $d['a_favor']++; $d['a_favor_monto'] += $saldo;
+                    if (count($d['ejemplos_favor']) < 4) $d['ejemplos_favor'][] = $nom;
+                }
             } elseif ($saldo < -0.005) {
                 $m = abs($saldo);
-                if ($this->cruzar($r->tercero_dcto, $r->razon_social, $porCed, $porNom) !== null) {
+                if ($esApoyo) {
                     $d['pend_cruza']++; $d['pend_cruza_monto'] += $m;
                 } else {
                     $d['pend_nocruza']++; $d['pend_nocruza_monto'] += $m;
@@ -647,25 +654,24 @@ class RedistribucionMoEspecialService
         if ($d['maestro'] === 0) {
             return "No hay personal de apoyo activo en el maestro «Mano de obra de apoyo». Agrégalo para poder reclasificar ($per).";
         }
-        if ($d['pend_nocruza'] > 0 && $d['pend_cruza'] === 0) {
-            $ej = $d['ejemplos_nocruza'] ? ' (ej.: '.implode('; ', $d['ejemplos_nocruza']).')' : '';
-            return "En $per hay salario de MO de apoyo por {$fmt($d['pend_nocruza_monto'])} en {$d['pend_nocruza']} tercero(s) que NO cruzan con el maestro de personal de apoyo$ej. Agrégalos o corrige la cédula/nombre en «Mano de obra de apoyo» y vuelve a intentar.";
+
+        // Nota (informativa, nunca "agréguelos"): los terceros que NO cruzan son mano de obra DIRECTA
+        // (operación) cuyo sueldo cae en estas bolsas pero se distribuye por Operaciones; no son de apoyo.
+        $nota = $d['pend_nocruza'] > 0
+            ? " (Nota: hay {$d['pend_nocruza']} tercero(s) más con salario en estas bolsas por {$fmt($d['pend_nocruza_monto'])} que son de MANO DE OBRA DIRECTA, no de apoyo —los distribuye Operaciones—, así que NO hay que agregarlos aquí.)"
+            : "";
+
+        // A partir de aquí el reverso salió vacío por lo que pasa con las PERSONAS DE APOYO (las que cruzan):
+        if ($d['favor_cruza'] > 0) {
+            $ej = $d['ejemplos_favor_cruza'] ? ' (ej.: '.implode('; ', $d['ejemplos_favor_cruza']).')' : '';
+            return "El personal de apoyo tiene SALDO A FAVOR (positivo) por {$fmt($d['favor_cruza_monto'])}$ej en $per, no costo pendiente. El reverso solo reclasifica costo pendiente (saldo negativo), así que no hay nada que reversar. Revisa cómo entró ese saldo al cierre o si ya se reversó.".$nota;
         }
-        if ($d['a_favor'] > 0 && $d['pend_cruza'] === 0 && $d['pend_nocruza'] === 0) {
-            $ej = $d['ejemplos_favor'] ? ' (ej.: '.implode('; ', $d['ejemplos_favor']).')' : '';
-            return "En $per las líneas de MO de apoyo tienen SALDO A FAVOR (positivo) por {$fmt($d['a_favor_monto'])}$ej, no costo pendiente. El reverso solo reclasifica costo pendiente (saldo negativo): no hay nada que reversar. Revisa si ese saldo contrario ya se reversó o cómo entró al cierre.";
+        if ($d['cruza_acum'] > 0) {
+            return "El personal de apoyo tiene salario pendiente por {$fmt($d['cruza_acum_monto'])} ACUMULADO al corte, pero NADA en el mes $per exacto (el reverso solo toma el mes). Suele pasar cuando la nómina del mes entró con fecha/período de otro mes, o cuando no se corrió el reverso de los meses anteriores. Revisa el período con que se cargó la MO de apoyo de $per.".$nota;
         }
-        if ($d['pend_cruza'] === 0 && $d['pend_nocruza'] === 0 && $d['a_favor'] === 0) {
-            // El salario de apoyo SÍ existe y cruza, pero acumulado (no en el mes exacto que toma el reverso).
-            if ($d['cruza_acum'] > 0) {
-                return "El personal de apoyo tiene salario pendiente por {$fmt($d['cruza_acum_monto'])} ACUMULADO al corte, pero NADA en el mes $per exacto (el reverso solo toma el mes). Suele pasar cuando la nómina del mes entró con fecha/período de otro mes, o cuando no se corrió el reverso de los meses anteriores. Revisa el período con que se cargó la MO de apoyo de $per.";
-            }
-            if ($d['aportes'] > 0) {
-                return "La PILA de $per está cargada ({$d['aportes']} aportes, {$fmt($d['aportes_monto'])}), pero NO hay salario (MO) del personal de apoyo en las bolsas ese mes. Sin salario, la seguridad social no tiene dónde ubicarse: revisa que el cierre de $per haya cargado la mano de obra de apoyo.";
-            }
-            return "Para $per no hay cargada la mano de obra de apoyo (ni la PILA). Carga el cierre y la autoliquidación de ese mes.";
+        if ($d['aportes'] > 0) {
+            return "La PILA de $per está cargada ({$d['aportes']} aportes, {$fmt($d['aportes_monto'])}), pero las personas de apoyo del maestro no tienen salario pendiente este mes. Revisa que el cierre de $per haya cargado su mano de obra, o que no se haya reclasificado ya.".$nota;
         }
-        // Caso raro: hay pendiente que cruza pero igual quedó vacío (p. ej. ya se reversó todo).
-        return "No hay mano de obra de estas personas por reversar en $per (puede que el reverso ya se haya aplicado: revísalo en «Planos aplicados»).";
+        return "Las personas de apoyo del maestro no tienen salario pendiente por reversar en $per (puede que ya se haya aplicado: revísalo en «Planos aplicados»).".$nota;
     }
 }

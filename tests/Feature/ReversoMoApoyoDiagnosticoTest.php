@@ -47,16 +47,18 @@ class ReversoMoApoyoDiagnosticoTest extends TestCase
     }
 
     #[Test]
-    public function salario_que_no_cruza_con_el_maestro_lo_dice_con_ejemplo(): void
+    public function los_terceros_que_no_cruzan_se_marcan_como_directa_no_como_apoyo_por_agregar(): void
     {
-        // Arley tiene salario en MTO00099 (saldo pendiente, negativo) pero NO está en el maestro.
-        ManoObraDirecta::create(['cedula' => '111', 'nombre' => 'Otra Persona', 'activo' => true]);
-        $this->salario('94043151', 'VALENCIA VILLABONA ARLEY', '14200506', -1035000);
-        $this->salario('94043151', 'VALENCIA VILLABONA ARLEY', '14200530', -172500);
+        // Personas con salario en la bolsa de apoyo pero que NO están en el maestro: son mano de obra
+        // DIRECTA (operación), NO de apoyo. El mensaje NO debe pedir agregarlas; solo informarlas.
+        ManoObraDirecta::create(['cedula' => '111', 'nombre' => 'Persona De Apoyo', 'activo' => true]);
+        $this->salario('99999999', 'PAGUAY VALENZUELA ELI', '14200506', -1035000);
+        $this->salario('88888888', 'SANCHEZ MINA HEBERTO', '14200530', -172500);
 
         $msg = $this->svc()->razonReversoVacio($this->mes, $this->anio);
-        $this->assertStringContainsString('NO cruzan con el maestro', $msg);
-        $this->assertStringContainsString('VALENCIA VILLABONA ARLEY', $msg);
+        $this->assertStringContainsString('MANO DE OBRA DIRECTA', $msg);
+        $this->assertStringContainsString('NO hay que agregarlos', $msg);
+        $this->assertStringNotContainsString('Agrégalos', $msg); // ya NO se pide agregarlos
     }
 
     #[Test]
@@ -84,7 +86,7 @@ class ReversoMoApoyoDiagnosticoTest extends TestCase
 
         $msg = $this->svc()->razonReversoVacio($this->mes, $this->anio);
         $this->assertStringContainsString('La PILA de 10/2026 está cargada', $msg);
-        $this->assertStringContainsString('no tiene dónde ubicarse', $msg);
+        $this->assertStringContainsString('no tienen salario pendiente este mes', $msg);
     }
 
     #[Test]
