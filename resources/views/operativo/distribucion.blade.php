@@ -1385,9 +1385,12 @@ function formatAplicar(inp){
 /* Al escribir en "a aplicar": capea al pendiente (max), formatea con miles y recalcula. */
 function aplicarInput(inp, cod){
     const max = Math.round(parseFloat(inp.max || 0));
-    let v = soloDigitos(inp.value);
+    // Conservar el "0" (no aplicar nada en esa cuenta): antes `v ? ... : ''` convertía el 0 en blanco y
+    // no se podía fijar en 0. Solo queda en blanco si el campo está realmente vacío.
+    const digits = String(inp.value).replace(/\D/g, '');
+    let v = digits === '' ? 0 : parseInt(digits, 10);
     if (v > max) v = max;
-    inp.value = v ? v.toLocaleString('es-CO') : '';
+    inp.value = digits === '' ? '' : v.toLocaleString('es-CO');
     marcarTocada(inp);
     recalc(cod);
 }
