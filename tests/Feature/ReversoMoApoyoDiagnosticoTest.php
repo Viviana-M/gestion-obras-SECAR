@@ -105,6 +105,7 @@ class ReversoMoApoyoDiagnosticoTest extends TestCase
         $msg = $this->svc()->razonReversoVacio($this->mes, $this->anio);
         $this->assertStringContainsString('ACUMULADO al corte', $msg);
         $this->assertStringContainsString('NADA en el mes 10/2026', $msg);
+        $this->assertStringContainsString('Está en: 09/2026', $msg); // desglose: dice el mes exacto
     }
 
     #[Test]

@@ -577,7 +577,7 @@ class RedistribucionMoEspecialService
             // Lo que importa para el reverso: SOLO las personas de apoyo (las que CRUZAN con el maestro).
             'pend_cruza' => 0, 'pend_cruza_monto' => 0.0,                 // apoyo con costo pendiente este mes
             'favor_cruza' => 0, 'favor_cruza_monto' => 0.0, 'ejemplos_favor_cruza' => [], // apoyo con saldo a favor
-            'cruza_acum' => 0, 'cruza_acum_monto' => 0.0,                 // apoyo con pendiente ACUMULADO al corte
+            'cruza_acum' => 0, 'cruza_acum_monto' => 0.0, 'meses_acum' => [], // apoyo con pendiente ACUMULADO al corte (desglosado por mes)
             // Informativo: terceros que NO cruzan = mano de obra DIRECTA (operación), no de apoyo. NO se agregan.
             'pend_nocruza' => 0, 'pend_nocruza_monto' => 0.0, 'ejemplos_nocruza' => [],
             'a_favor' => 0, 'a_favor_monto' => 0.0, 'ejemplos_favor' => [],
@@ -619,9 +619,9 @@ class RedistribucionMoEspecialService
             }
         }
 
-        // Pendiente que CRUZA, pero acumulado al corte (≤ mes/anio): si esto trae algo y el mes exacto
-        // no, el salario de apoyo está en meses anteriores (no se corrió el reverso en su momento) o la
-        // nómina del mes entró con otro período.
+        // Pendiente que CRUZA, pero acumulado al corte (≤ mes/anio) y DESGLOSADO POR MES: si esto trae algo
+        // y el mes exacto no, el salario de apoyo está en otros meses (no se corrió el reverso en su momento)
+        // o la nómina del mes entró con otro período. El desglose por mes dice exactamente dónde está.
         $filasAcum = RegistroFinanciero::where('cuenta_mayor', 'Costos por aplicar')
             ->whereIn('cuenta_contable', $cuentasMO)
             ->whereIn('codigo_proyecto', $bolsas)
@@ -629,15 +629,21 @@ class RedistribucionMoEspecialService
                 $q->where('anio', '<', $anio)
                   ->orWhere(fn ($q2) => $q2->where('anio', $anio)->where('mes', '<=', $mes));
             })
-            ->selectRaw('tercero_dcto, razon_social, SUM(estado_er) as saldo')
-            ->groupBy('tercero_dcto', 'razon_social')
+            ->selectRaw('anio, mes, tercero_dcto, razon_social, SUM(estado_er) as saldo')
+            ->groupBy('anio', 'mes', 'tercero_dcto', 'razon_social')
             ->get();
+        $porMes = []; // [anio*100+mes => monto pendiente de apoyo]
         foreach ($filasAcum as $r) {
             $saldo = (float) $r->saldo;
             if ($saldo < -0.005 && $this->cruzar($r->tercero_dcto, $r->razon_social, $porCed, $porNom) !== null) {
-                $d['cruza_acum']++; $d['cruza_acum_monto'] += abs($saldo);
+                $d['cruza_acum_monto'] += abs($saldo);
+                $per = (int) $r->anio * 100 + (int) $r->mes;
+                $porMes[$per] = ($porMes[$per] ?? 0) + abs($saldo);
             }
         }
+        $d['cruza_acum'] = count($porMes) > 0 ? 1 : 0;
+        krsort($porMes); // más reciente primero
+        $d['meses_acum'] = $porMes;
         return $d;
     }
 
@@ -667,7 +673,13 @@ class RedistribucionMoEspecialService
             return "El personal de apoyo tiene SALDO A FAVOR (positivo) por {$fmt($d['favor_cruza_monto'])}$ej en $per, no costo pendiente. El reverso solo reclasifica costo pendiente (saldo negativo), así que no hay nada que reversar. Revisa cómo entró ese saldo al cierre o si ya se reversó.".$nota;
         }
         if ($d['cruza_acum'] > 0) {
-            return "El personal de apoyo tiene salario pendiente por {$fmt($d['cruza_acum_monto'])} ACUMULADO al corte, pero NADA en el mes $per exacto (el reverso solo toma el mes). Suele pasar cuando la nómina del mes entró con fecha/período de otro mes, o cuando no se corrió el reverso de los meses anteriores. Revisa el período con que se cargó la MO de apoyo de $per.".$nota;
+            // Desglose por mes: dónde está realmente el pendiente de apoyo (los más recientes).
+            $det = [];
+            foreach (array_slice($d['meses_acum'], 0, 6, true) as $perNum => $monto) {
+                $det[] = sprintf('%02d/%d: %s', $perNum % 100, intdiv($perNum, 100), $fmt($monto));
+            }
+            $lista = $det ? ' Está en: '.implode(' · ', $det).'.' : '';
+            return "El personal de apoyo tiene salario pendiente por {$fmt($d['cruza_acum_monto'])} ACUMULADO al corte, pero NADA en el mes $per exacto (el reverso solo toma el mes).$lista Para reclasificarlo, corre el reverso en cada uno de esos meses (uno por uno). Si esperabas MO de apoyo en $per y no aparece, revisa con qué período se cargó la nómina de ese mes.".$nota;
         }
         if ($d['aportes'] > 0) {
             return "La PILA de $per está cargada ({$d['aportes']} aportes, {$fmt($d['aportes_monto'])}), pero las personas de apoyo del maestro no tienen salario pendiente este mes. Revisa que el cierre de $per haya cargado su mano de obra, o que no se haya reclasificado ya.".$nota;
