@@ -15,6 +15,8 @@
         .menu-toggle { background: transparent; border: none; color: white; cursor: pointer; width: 34px; height: 34px; border-radius: 6px; display: flex; align-items: center; justify-content: center; }
         .menu-toggle:hover { background: rgba(255,255,255,0.12); }
         .menu-toggle svg { width: 22px; height: 22px; }
+        .menu-toggle .toggle-ico { transition: transform .18s ease; }
+        .menu-toggle.is-collapsed .toggle-ico { transform: rotate(180deg); }
         .navbar-user { display: flex; align-items: center; gap: 12px; font-size: 13px; color: rgba(255,255,255,0.85); }
         .navbar-rol { font-size: 11px; padding: 3px 10px; border-radius: 12px; background: rgba(255,255,255,0.15); color: white; }
         .btn-logout { font-size: 12px; padding: 5px 12px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.3); background: transparent; color: white; cursor: pointer; }
@@ -126,8 +128,12 @@
 
 <nav class="navbar">
     <div class="navbar-left">
-        <button type="button" class="menu-toggle" id="menuToggle" aria-label="Plegar menú">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>
+        <button type="button" class="menu-toggle {{ $colapsado ? 'is-collapsed' : '' }}" id="menuToggle"
+                aria-label="{{ $colapsado ? 'Expandir menú' : 'Contraer menú' }}" title="{{ $colapsado ? 'Expandir menú' : 'Contraer menú' }}">
+            <svg class="toggle-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="14" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/>
+                <polyline points="19 9 16 12 19 15"/>
+            </svg>
         </button>
         <div class="navbar-brand">
             <img src="/images/logo-secar.JPG" alt="Secar Ingenieros" style="height:38px;width:auto;object-fit:contain;border-radius:4px;">
@@ -288,8 +294,18 @@
         }).catch(() => {});
     }
 
+    // La flecha del botón apunta según el estado: ◀ contraer / ▶ expandir.
+    function syncFlecha() {
+        const col = layout.classList.contains('collapsed');
+        toggleBtn.classList.toggle('is-collapsed', col);
+        const txt = col ? 'Expandir menú' : 'Contraer menú';
+        toggleBtn.setAttribute('aria-label', txt);
+        toggleBtn.setAttribute('title', txt);
+    }
+
     toggleBtn.addEventListener('click', () => {
         const col = layout.classList.toggle('collapsed');
+        syncFlecha();
         guardarEstado(col);
     });
 
@@ -300,12 +316,15 @@
                 layout.classList.remove('collapsed');
                 document.querySelectorAll('.module').forEach(m => m.classList.remove('open'));
                 mod.classList.add('open');
+                syncFlecha();
                 guardarEstado(false);
             } else {
                 mod.classList.toggle('open');
             }
         });
     });
+
+    syncFlecha();
 
     if (!layout.classList.contains('collapsed') && !document.querySelector('.module.open')) {
         const first = document.querySelector('.module');
