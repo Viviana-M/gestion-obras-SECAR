@@ -41,6 +41,19 @@
     @else
     Margen real por obra, <b>acumulado al corte</b> · solo obras abiertas y parciales · solo lectura.
     @endif
+    <x-slot:actions>
+        {{-- Acciones en tarjeta blanca sobre el banner, para que se lean claro y no se pierdan abajo. --}}
+        <div style="display:flex;gap:8px;align-items:center;background:#fff;border-radius:11px;padding:7px 9px;box-shadow:0 4px 14px rgba(0,0,0,.18);flex-wrap:wrap">
+            <button type="button" onclick="abrirGuia()" title="Guía rápida"
+                    style="padding:8px 12px;background:#fff;border:1px solid #C7D2FE;color:#4338CA;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap">❔ Guía</button>
+            @if(count($obras) > 0)
+            <button type="button" id="btn-todos-esq" onclick="toggleTodos()"
+                    style="padding:8px 12px;background:#fff;border:1px solid #D1D5DB;color:#374151;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap">⬍ Expandir todos</button>
+            <a href="{{ $excelBase }}"
+               style="padding:8px 14px;background:#15803D;color:white;border-radius:8px;font-size:13px;font-weight:600;text-decoration:none;white-space:nowrap">⬇ Excel</a>
+            @endif
+        </div>
+    </x-slot:actions>
 </x-page-banner>
 
 @if(session('success'))
@@ -122,27 +135,29 @@
     </form>
 </x-filtros-panel>
 
-{{-- Resumen del período (según filtros) + descarga de todo --}}
-<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin:1rem 0;flex-wrap:wrap">
-    <div style="font-size:12.5px;color:#6B7280">
-        {{ $meses[$mes] ?? $mes }} {{ $anio }} · <b>{{ count($obras) }}</b> obra(s)
-        @if(count($obras) > 0)
-        · Ingreso <b style="color:#1B3F6E">{{ $fmt($totales['ingreso']) }}</b>
-        · Costo <b style="color:#374151">{{ $fmt($totales['total_costo']) }}</b>
-        · Margen <b style="color:{{ $colSigno($totales['mc']) }}">{{ $fmt($totales['mc']) }} ({{ $pct($totales['mc_pct']) }})</b>
-        @endif
+{{-- Resumen = TOTALES del conjunto de obras según el filtro (portafolio filtrado). --}}
+@if(count($obras) > 0)
+<div style="display:flex;gap:10px;flex-wrap:wrap;margin:1rem 0">
+    <div style="flex:1 1 110px;background:#fff;border:1px solid #E5E9F0;border-radius:10px;padding:9px 13px">
+        <div style="font-size:10px;color:#9CA3AF;text-transform:uppercase;letter-spacing:.03em">Obras · {{ $meses[$mes] ?? $mes }} {{ $anio }}</div>
+        <div style="font-size:15px;font-weight:800;color:#1B3F6E">{{ count($obras) }}</div>
     </div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-        <button type="button" onclick="abrirGuia()" title="Guía rápida"
-                style="padding:9px 12px;background:#fff;border:1px solid #C7D2FE;color:#4338CA;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap">❔ Guía</button>
-        @if(count($obras) > 0)
-        <button type="button" id="btn-todos-esq" onclick="toggleTodos()"
-                style="padding:9px 14px;background:#fff;border:1px solid #D1D5DB;color:#374151;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap">⬍ Expandir todos</button>
-        <a href="{{ $excelBase }}"
-           style="padding:9px 16px;background:#15803D;color:white;border-radius:8px;font-size:13px;font-weight:600;text-decoration:none;white-space:nowrap">⬇ Descargar Excel (todo)</a>
-        @endif
+    <div style="flex:1 1 150px;background:#fff;border:1px solid #E5E9F0;border-radius:10px;padding:9px 13px">
+        <div style="font-size:10px;color:#9CA3AF;text-transform:uppercase;letter-spacing:.03em">Ingreso total</div>
+        <div style="font-size:15px;font-weight:800;color:#1B3F6E">{{ $fmt($totales['ingreso']) }}</div>
+    </div>
+    <div style="flex:1 1 150px;background:#fff;border:1px solid #E5E9F0;border-radius:10px;padding:9px 13px">
+        <div style="font-size:10px;color:#9CA3AF;text-transform:uppercase;letter-spacing:.03em">Costo total</div>
+        <div style="font-size:15px;font-weight:800;color:#374151">{{ $fmt($totales['total_costo']) }}</div>
+    </div>
+    <div style="flex:1 1 180px;background:#fff;border:1px solid #E5E9F0;border-radius:10px;padding:9px 13px">
+        <div style="font-size:10px;color:#9CA3AF;text-transform:uppercase;letter-spacing:.03em">Margen total</div>
+        <div style="font-size:15px;font-weight:800;color:{{ $colSigno($totales['mc']) }}">{{ $fmt($totales['mc']) }} <span style="font-size:12px;font-weight:700">({{ $pct($totales['mc_pct']) }})</span></div>
     </div>
 </div>
+@else
+<div style="font-size:12.5px;color:#6B7280;margin:1rem 0">{{ $meses[$mes] ?? $mes }} {{ $anio }} · 0 obras</div>
+@endif
 
 @if(count($obras) === 0)
 <div class="card" style="text-align:center;color:#9CA3AF;padding:2rem">No hay proyectos para este filtro{{ $ocultarCeros ? ' (con ingreso o costo)' : '' }}.</div>
