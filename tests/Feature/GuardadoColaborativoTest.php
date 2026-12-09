@@ -98,6 +98,59 @@ class GuardadoColaborativoTest extends TestCase
     }
 
     #[Test]
+    public function sin_dist_ni_candado_pero_editando_una_obra_mergea_y_no_borra_lo_del_otro(): void
+    {
+        // Caso real de pérdida: B abrió la página ANTES de que existiera el borrador, así que guarda
+        // SIN ?dist y SIN lock_version. A ya había creado el borrador y guardado C-1. Antes, este
+        // guardado "a ciegas" reutilizaba el borrador de A y borraba todo (legacy). Ahora, al marcar
+        // la obra editada, mergea por obra: C-1 (de A) se conserva y C-2 (de B) se agrega.
+        $this->seedObra('C-1');
+        $this->seedObra('C-2');
+        $d = $this->dist();
+        $this->aplicacionDe($d, 'C-1', 1000000);
+
+        $this->actingAs($this->operador())->postJson(route('operativo.distribucion.guardar'), [
+            'accion' => 'guardar', 'mes' => 7, 'anio' => 2026, 'departamento' => 'mantenimiento',
+            // sin 'dist', sin 'lock_version' (cliente que entró antes de que existiera el borrador)
+            'obras_editadas' => ['C-2'], 'obras_base' => ['C-2' => 0],
+            'aplicar' => ['C-2' => ['14200105' => 400000]],
+        ])->assertOk()->assertJson(['ok' => true]);
+
+        $this->assertEqualsWithDelta(1000000, $this->sumObra($d, 'C-1'), 1); // NO se borró
+        $this->assertEqualsWithDelta(400000, $this->sumObra($d, 'C-2'), 1);
+    }
+
+    #[Test]
+    public function sin_dist_ni_candado_y_sin_merge_no_puede_borrar_el_borrador_del_otro(): void
+    {
+        // Mismo origen, pero el envío NO marca obras editadas (guardado legacy "a ciegas"). Como el
+        // borrador ya tiene trabajo de otra persona y el cliente no probó haberlo cargado, se trata
+        // como candado desfasado: se RECHAZA (pide recargar) en vez de borrar lo del otro.
+        $this->seedObra('C-1');
+        $d = $this->dist();
+        $this->aplicacionDe($d, 'C-1', 1000000);
+
+        // Manual (no-auto): el servidor devuelve 302 con error en sesión y NO toca el borrador.
+        $this->from(route('operativo.distribucion'))
+            ->actingAs($this->operador())->post(route('operativo.distribucion.guardar'), [
+            'accion' => 'guardar', 'mes' => 7, 'anio' => 2026, 'departamento' => 'mantenimiento',
+            // sin 'dist', sin 'lock_version' y SIN obras_editadas → guardado legacy a ciegas
+            'aplicar' => ['C-2' => ['14200105' => 400000]],
+        ])->assertStatus(302)->assertSessionHas('error');
+
+        // El trabajo de A sigue intacto: no se borró nada y C-2 no se guardó.
+        $this->assertEqualsWithDelta(1000000, $this->sumObra($d, 'C-1'), 1);
+        $this->assertEqualsWithDelta(0, $this->sumObra($d, 'C-2'), 1);
+
+        // Y el autoguardado "a ciegas" sin merge sí responde 409 (para que el front avise y recargue).
+        $this->actingAs($this->operador())->postJson(route('operativo.distribucion.guardar'), [
+            'auto' => '1', 'mes' => 7, 'anio' => 2026, 'departamento' => 'mantenimiento',
+            'aplicar' => ['C-2' => ['14200105' => 400000]],
+        ])->assertStatus(409)->assertJson(['ok' => false, 'stale' => true]);
+        $this->assertEqualsWithDelta(1000000, $this->sumObra($d, 'C-1'), 1);
+    }
+
+    #[Test]
     public function misma_obra_editada_por_dos_avisa_conflicto_sin_perder_el_resto(): void
     {
         $this->seedObra('C-1');

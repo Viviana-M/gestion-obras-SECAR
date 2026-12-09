@@ -37,9 +37,10 @@ class DistribucionCorteMesTest extends TestCase
     #[Test]
     public function la_vista_todo_muestra_la_cuenta14_acumulada_al_mes_filtrado(): void
     {
-        // OB008610: costo por aplicar en ABRIL (-1000) que en JUNIO se reclasifica
-        // por completo hacia afuera (+1000). Neto de TODOS los períodos = 0.
-        $this->rf('OB008610', 'Ingreso', 8000, 4, 2026, '41350100');
+        // OB008610: SOLO costo por aplicar en ABRIL (-1000) que en JUNIO se reclasifica por completo
+        // hacia afuera (+1000). Sin ingreso ni ficha: su única razón para aparecer es el saldo 1420.
+        // (Si tuviera ingreso aparecería siempre por estar abierta —esa regla la cubre
+        //  DistribucionUniversoTest—; aquí aislamos el CORTE del saldo acumulado de la cuenta 14.)
         $this->rf('OB008610', 'Costos por aplicar', -1000, 4, 2026, '14200105');
         $this->rf('OB008610', 'Costos por aplicar', 1000, 6, 2026, '14200105'); // reclasificado en junio
 
@@ -50,8 +51,8 @@ class DistribucionCorteMesTest extends TestCase
         $abril->assertStatus(200);
         $abril->assertSee('OB008610', false);
 
-        // Filtrando JUNIO el acumulado neto es 0 (abril −1000 + junio +1000): ya no
-        // queda nada pendiente en cuenta 14, así que la obra NO debe aparecer.
+        // Filtrando JUNIO el acumulado neto es 0 (abril −1000 + junio +1000): ya no queda saldo 1420
+        // y, sin ingreso ni ficha que la mantengan abierta, la obra NO debe aparecer.
         $junio = $this->actingAs($this->operador())
             ->get('/operativo/distribucion?mes=6&anio=2026&departamento=instalaciones');
         $junio->assertStatus(200);

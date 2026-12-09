@@ -1680,43 +1680,8 @@ class DistribucionCostosController extends Controller
             return $responderError('Este borrador ya fue enviado a contabilidad. Pídele a contabilidad que habilite la edición.');
         }
 
-        // Guardado COLABORATIVO (merge por obra): el front manda las obras que el usuario tocó. Se
-        // guardan SOLO esas y se conserva el resto, para que dos personas en obras distintas no se
-        // pisen. En 'enviar' (plano final) o si el front no manda la lista, se usa el guardado completo
-        // de siempre (legacy).
-        $editadas  = array_values(array_unique(array_map('strval', (array) $request->input('obras_editadas', []))));
-        // El merge protege trabajo YA GUARDADO de otra persona. El PRIMER guardado de un borrador nuevo
-        // (sin AplicacionCosto todavía) no tiene nada que proteger: debe persistir COMPLETO (legacy), o
-        // la precarga / "Aplicar todo" se guardaría solo parcialmente. A partir del 2º guardado (ya hay
-        // obras guardadas) vuelve el merge por obra para la edición colaborativa.
-        $yaTieneGuardado = $distribucion
-            && AplicacionCosto::where('distribucion_id', $distribucion->id)->exists();
-        $mergeMode = ! empty($editadas) && $accion !== 'enviar' && $yaTieneGuardado;
-
-        // Candado optimista: el formulario trae el lock_version del borrador tal como estaba al cargarlo.
-        $lockCliente = $request->input('lock_version');
-        $lockStale = $distribucion && $lockCliente !== null && $lockCliente !== ''
-            && (int) $distribucion->lock_version !== (int) $lockCliente;
-
-        // AUTOGUARDADO: es una red de seguridad en segundo plano, NO un guardado colaborativo. Si otra
-        // pestaña/persona ya guardó (candado desfasado), no se mergea por detrás: se rechaza y se pide
-        // recargar, para no multiplicar versiones ni pisar un borrador más completo. El guardado MANUAL
-        // sí conserva el merge colaborativo por obra (abajo).
-        if ($esAuto && $lockStale) {
-            $m = 'Otra pestaña guardó cambios. Recargá para no pisar su trabajo.';
-            return response()->json(['ok' => false, 'error' => $m, 'motivo' => 'conflicto', 'stale' => true], 409);
-        }
-
-        // En modo legacy se BLOQUEA para no pisar. En modo COLABORATIVO NO se bloquea: se mergea por
-        // obra y solo se avisa de las obras editadas que otra persona también cambió (se calcula abajo).
-        if ($lockStale && ! $mergeMode) {
-            $m = 'Otra persona guardó cambios en este borrador. Recarga la página para no sobrescribir su trabajo.';
-            return $esAuto
-                ? response()->json(['ok' => false, 'error' => $m, 'stale' => true], 409)
-                : back()->with('error', $m);
-        }
-
-        // Determinar el departamento del plano:
+        // ── Departamento del plano (se resuelve ANTES del merge/candado para poder reutilizar el
+        //    borrador correcto) ──
         // - supervisor: su propio departamento
         // - director/admin: el que venga del filtro (campo 'departamento')
         $usuario = $request->user();
@@ -1743,6 +1708,80 @@ class DistribucionCostosController extends Controller
         if (!$distribucion && !in_array($departamento, ['mantenimiento', 'instalaciones'], true)) {
             return $responderError('No pude determinar el departamento del plano. Elegí mantenimiento o instalaciones en el filtro de arriba para guardar.');
         }
+
+        // El cliente puede guardar SIN ?dist (entró por el menú, o abrió la página ANTES de que
+        // existiera el borrador). En ese caso se REUTILIZA el borrador abierto del mismo mes/
+        // departamento ANTES de decidir merge/candado: así, si otra persona ya guardó trabajo en él,
+        // este guardado lo mergea obra por obra en vez de borrarlo. (La transacción reutiliza el mismo
+        // borrador; resolverlo aquí es lo que permite que el candado y el merge "vean" ese trabajo.)
+        if (! $distribucion && in_array($departamento, ['mantenimiento', 'instalaciones'], true)) {
+            $distribucion = Distribucion::where('mes', $mes)->where('anio', $anio)
+                ->where('departamento', $departamento)->where('tipo', 'obras')
+                ->where('estado', 'borrador')->where('reemplazada', false)
+                ->orderByDesc('version')->orderByDesc('created_at')
+                ->first();
+        }
+
+        // Guardado COLABORATIVO (merge por obra): el front manda las obras que el usuario tocó. Se
+        // guardan SOLO esas y se conserva el resto, para que dos personas en obras distintas no se
+        // pisen. En 'enviar' (plano final) o si el front no manda la lista, se usa el guardado completo
+        // de siempre (legacy).
+        $editadas  = array_values(array_unique(array_map('strval', (array) $request->input('obras_editadas', []))));
+        // El merge protege trabajo YA GUARDADO de otra persona. El PRIMER guardado de un borrador nuevo
+        // (sin AplicacionCosto todavía) no tiene nada que proteger: debe persistir COMPLETO (legacy), o
+        // la precarga / "Aplicar todo" se guardaría solo parcialmente. A partir del 2º guardado (ya hay
+        // obras guardadas) vuelve el merge por obra para la edición colaborativa.
+        $yaTieneGuardado = $distribucion
+            && AplicacionCosto::where('distribucion_id', $distribucion->id)->exists();
+        $mergeMode = ! empty($editadas) && $accion !== 'enviar' && $yaTieneGuardado;
+
+        // Candado optimista: el formulario trae el lock_version del borrador tal como estaba al cargarlo.
+        $lockCliente = $request->input('lock_version');
+        $lockAusente = $lockCliente === null || $lockCliente === '';
+
+        // Cliente "a ciegas y parcial": va a guardar sobre un borrador que YA tiene trabajo, NO probó
+        // haber cargado su versión vigente (no manda lock_version porque entró antes de que el borrador
+        // existiera) y SU envío NO incluye todas las obras ya guardadas. Un guardado legacy (borrar
+        // todo + reinsertar lo mío) dejaría por fuera —borraría— el trabajo de otra persona. Se trata
+        // como candado DESFASADO para forzar el merge por obra o la recarga. Si el envío SÍ trae todas
+        // las obras del borrador (guardado de formulario completo), no deja nada por fuera y se permite.
+        $obrasBorrador = $yaTieneGuardado
+            ? AplicacionCosto::where('distribucion_id', $distribucion->id)->distinct()
+                ->pluck('codigo_proyecto')->map(fn ($c) => (string) $c)->all()
+            : [];
+        $obrasPayload = array_map('strval', array_keys((array) $aplicar));
+        $obrasPayload = array_unique(array_merge(
+            $obrasPayload, array_map('strval', array_keys((array) $request->input('asignacion_bolsa', [])))
+        ));
+        $dejariaPorFuera = $lockAusente && $yaTieneGuardado
+            && ! empty(array_diff($obrasBorrador, $obrasPayload));
+
+        $lockStale = $distribucion && (
+            (! $lockAusente && (int) $distribucion->lock_version !== (int) $lockCliente)
+            || $dejariaPorFuera
+        );
+
+        // AUTOGUARDADO: es una red de seguridad en segundo plano. Si otra pestaña/persona ya guardó
+        // (candado desfasado) y este envío NO puede mergear por obra (p. ej. no marcó obras editadas),
+        // no se pisa por detrás: se rechaza y se pide recargar. Cuando SÍ hay merge por obra, el
+        // autoguardado también mergea (solo toca las obras tocadas; conserva el resto), igual que el
+        // guardado manual, para no obligar a recargar y perder lo recién tecleado.
+        if ($esAuto && $lockStale && ! $mergeMode) {
+            $m = 'Otra pestaña guardó cambios. Recargá para no pisar su trabajo.';
+            return response()->json(['ok' => false, 'error' => $m, 'motivo' => 'conflicto', 'stale' => true], 409);
+        }
+
+        // En modo legacy se BLOQUEA para no pisar. En modo COLABORATIVO NO se bloquea: se mergea por
+        // obra y solo se avisa de las obras editadas que otra persona también cambió (se calcula abajo).
+        if ($lockStale && ! $mergeMode) {
+            $m = 'Otra persona guardó cambios en este borrador. Recarga la página para no sobrescribir su trabajo.';
+            return $esAuto
+                ? response()->json(['ok' => false, 'error' => $m, 'stale' => true], 409)
+                : back()->with('error', $m);
+        }
+
+        // (El departamento y la reutilización del borrador ya se resolvieron ARRIBA, antes de decidir
+        //  el merge y el candado, para que ambos "vean" el trabajo que otra persona ya haya guardado.)
 
         // ── Candado colaborativo: conflicto SOLO si una obra editada también la cambió otra persona ──
         // Se compara el total GUARDADO de cada obra editada contra la "base" que el front cargó

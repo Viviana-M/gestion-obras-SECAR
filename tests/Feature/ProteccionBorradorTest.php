@@ -34,7 +34,7 @@ class ProteccionBorradorTest extends TestCase
         $d = Distribucion::create([
             'mes' => 7, 'anio' => 2026, 'departamento' => 'mantenimiento', 'tipo' => 'obras',
             'version' => 1, 'estado' => 'borrador', 'edicion_habilitada' => false, 'reemplazada' => $reemplazada,
-            'guardado_por' => $uid,
+            'guardado_por' => $uid, 'lock_version' => 1,
         ]);
         for ($i = 1; $i <= $obras; $i++) {
             AplicacionCosto::create(['distribucion_id' => $d->id, 'mes' => 7, 'anio' => 2026,
@@ -56,6 +56,7 @@ class ProteccionBorradorTest extends TestCase
 
         $this->actingAs($this->operador())->post(route('operativo.distribucion.guardar'), [
             'accion' => 'enviar', 'dist' => $d->id, 'mes' => 7, 'anio' => 2026, 'departamento' => 'mantenimiento',
+            'lock_version' => 1,
             'aplicar' => ['C-1' => ['14200105' => 500]], 'estado_obra' => ['C-1' => 'parcial'],
         ])->assertRedirect()->assertSessionHasNoErrors();
 
@@ -71,7 +72,7 @@ class ProteccionBorradorTest extends TestCase
         $this->borradorGrande(6);
 
         $resp = $this->actingAs($this->operador())->postJson(route('operativo.distribucion.guardar'), [
-            'auto' => '1', 'mes' => 7, 'anio' => 2026, 'departamento' => 'mantenimiento',
+            'auto' => '1', 'mes' => 7, 'anio' => 2026, 'departamento' => 'mantenimiento', 'lock_version' => 1,
             'aplicar' => ['C-1' => ['14200105' => 500]], // 1 obra encima de 6
         ]);
 
@@ -88,14 +89,14 @@ class ProteccionBorradorTest extends TestCase
 
         // Sin confirmar → bloqueado con el aviso.
         $this->actingAs($op)->postJson(route('operativo.distribucion.guardar'), [
-            'accion' => 'guardar', 'mes' => 7, 'anio' => 2026, 'departamento' => 'mantenimiento',
+            'accion' => 'guardar', 'mes' => 7, 'anio' => 2026, 'departamento' => 'mantenimiento', 'lock_version' => 1,
             'aplicar' => ['C-1' => ['14200105' => 500]],
         ])->assertStatus(409)->assertJson(['ok' => false, 'shrink' => true]);
         $this->assertSame(6, AplicacionCosto::count()); // intacto
 
         // Con confirmar_reemplazo=1 → se permite (el usuario aceptó el reemplazo).
         $this->actingAs($op)->postJson(route('operativo.distribucion.guardar'), [
-            'accion' => 'guardar', 'mes' => 7, 'anio' => 2026, 'departamento' => 'mantenimiento',
+            'accion' => 'guardar', 'mes' => 7, 'anio' => 2026, 'departamento' => 'mantenimiento', 'lock_version' => 1,
             'confirmar_reemplazo' => 1,
             'aplicar' => ['C-1' => ['14200105' => 500]],
         ])->assertOk()->assertJson(['ok' => true]);
@@ -108,7 +109,7 @@ class ProteccionBorradorTest extends TestCase
 
         // 5 de 6 obras (no es un encogimiento drástico) → se guarda normal.
         $this->actingAs($this->operador())->postJson(route('operativo.distribucion.guardar'), [
-            'accion' => 'guardar', 'mes' => 7, 'anio' => 2026, 'departamento' => 'mantenimiento',
+            'accion' => 'guardar', 'mes' => 7, 'anio' => 2026, 'departamento' => 'mantenimiento', 'lock_version' => 1,
             'aplicar' => ['C-1' => ['14200105' => 1000000], 'C-2' => ['14200105' => 1000000],
                 'C-3' => ['14200105' => 1000000], 'C-4' => ['14200105' => 1000000], 'C-5' => ['14200105' => 1000000]],
         ])->assertOk()->assertJson(['ok' => true]);
