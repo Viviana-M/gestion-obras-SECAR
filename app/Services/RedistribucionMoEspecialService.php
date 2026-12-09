@@ -578,6 +578,9 @@ class RedistribucionMoEspecialService
             'pend_cruza' => 0, 'pend_cruza_monto' => 0.0,                 // apoyo con costo pendiente este mes
             'favor_cruza' => 0, 'favor_cruza_monto' => 0.0, 'ejemplos_favor_cruza' => [], // apoyo con saldo a favor
             'cruza_acum' => 0, 'cruza_acum_monto' => 0.0, 'meses_acum' => [], // apoyo con pendiente ACUMULADO al corte (desglosado por mes)
+            // Apoyo pendiente cuya FECHA de documento cae en el mes (aunque su período grabado sea otro):
+            // si esto trae algo y pend_cruza (por período) no, las líneas quedaron con un período distinto a su fecha.
+            'pend_fecha' => 0, 'pend_fecha_monto' => 0.0,
             // Informativo: terceros que NO cruzan = mano de obra DIRECTA (operación), no de apoyo. NO se agregan.
             'pend_nocruza' => 0, 'pend_nocruza_monto' => 0.0, 'ejemplos_nocruza' => [],
             'a_favor' => 0, 'a_favor_monto' => 0.0, 'ejemplos_favor' => [],
@@ -616,6 +619,22 @@ class RedistribucionMoEspecialService
                     $d['pend_nocruza']++; $d['pend_nocruza_monto'] += $m;
                     if (count($d['ejemplos_nocruza']) < 4) $d['ejemplos_nocruza'][] = $nom;
                 }
+            }
+        }
+
+        // Apoyo pendiente por FECHA del documento en el mes (sin importar el período grabado). Si esto trae
+        // algo y pend_cruza (por período) no, las líneas tienen fecha del mes pero quedaron con otro período.
+        $filasFecha = RegistroFinanciero::where('cuenta_mayor', 'Costos por aplicar')
+            ->whereIn('cuenta_contable', $cuentasMO)
+            ->whereIn('codigo_proyecto', $bolsas)
+            ->whereYear('fecha_docto', $anio)->whereMonth('fecha_docto', $mes)
+            ->selectRaw('tercero_dcto, razon_social, SUM(estado_er) as saldo')
+            ->groupBy('tercero_dcto', 'razon_social')
+            ->get();
+        foreach ($filasFecha as $r) {
+            $saldo = (float) $r->saldo;
+            if ($saldo < -0.005 && $this->cruzar($r->tercero_dcto, $r->razon_social, $porCed, $porNom) !== null) {
+                $d['pend_fecha']++; $d['pend_fecha_monto'] += abs($saldo);
             }
         }
 
@@ -666,6 +685,12 @@ class RedistribucionMoEspecialService
         $nota = $d['pend_nocruza'] > 0
             ? " (Nota: hay {$d['pend_nocruza']} tercero(s) más con salario en estas bolsas por {$fmt($d['pend_nocruza_monto'])} que son de MANO DE OBRA DIRECTA, no de apoyo —los distribuye Operaciones—, así que NO hay que agregarlos aquí.)"
             : "";
+
+        // Caso MÁS probable aquí: el salario de apoyo tiene FECHA del mes pero quedó grabado con OTRO período
+        // (p. ej. entró en una carga de saldos histórica). El reverso va por período, por eso no lo ve.
+        if ($d['pend_cruza'] === 0 && $d['pend_fecha'] > 0) {
+            return "El personal de apoyo SÍ tiene salario pendiente con FECHA de $per por {$fmt($d['pend_fecha_monto'])}, pero esas líneas quedaron grabadas con un PERÍODO (mes/año) distinto a su fecha, y el reverso busca por período. Por eso no las toma. Hay que corregir el período de esas líneas (o recargarlas en $per), o cambiar el reverso para que agrupe por la fecha del documento.".$nota;
+        }
 
         // A partir de aquí el reverso salió vacío por lo que pasa con las PERSONAS DE APOYO (las que cruzan):
         if ($d['favor_cruza'] > 0) {

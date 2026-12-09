@@ -90,6 +90,27 @@ class ReversoMoApoyoDiagnosticoTest extends TestCase
     }
 
     #[Test]
+    public function salario_con_fecha_del_mes_pero_periodo_viejo_lo_dice(): void
+    {
+        // Caso real de SECAR: Arley está en el maestro y su salario tiene FECHA 2026-10-31, pero quedó
+        // grabado con período (mes/año) = 10/2025 (entró en una carga de saldos). El reverso va por período
+        // → octubre sale vacío, pero por FECHA sí es de octubre.
+        ManoObraDirecta::create(['cedula' => '94043151', 'nombre' => 'Arley Valencia Villabona', 'activo' => true]);
+        RegistroFinanciero::create([
+            'codigo_proyecto' => 'MTO00099', 'nombre_proyecto' => 'Mantenimiento administración',
+            'cuenta_contable' => '14200506', 'cuenta_mayor' => 'Costos por aplicar',
+            'tercero_dcto' => '94043151', 'razon_social' => 'VALENCIA VILLABONA ARLEY',
+            'estado_er' => -1035000, 'valor_debito' => 0, 'valor_credito' => 0,
+            'mes' => 10, 'anio' => 2025,                 // período viejo
+            'fecha_docto' => '2026-10-31',               // fecha del mes trabajado
+        ]);
+
+        $msg = $this->svc()->razonReversoVacio(10, 2026);
+        $this->assertStringContainsString('FECHA de 10/2026', $msg);
+        $this->assertStringContainsString('PERÍODO (mes/año) distinto', $msg);
+    }
+
+    #[Test]
     public function salario_acumulado_de_meses_anteriores_pero_no_del_mes_lo_dice(): void
     {
         // Arley está en el maestro y tiene salario pendiente, pero cargado en SEPTIEMBRE (mes 9), no en
