@@ -1804,6 +1804,33 @@ class DistribucionCostosController extends Controller
             return $responderError('No pude determinar el departamento del plano. Elige mantenimiento o instalaciones en el filtro de arriba para guardar.');
         }
 
+        // Guardado POR DEPARTAMENTO: si el envío trae obras del PLANO (inventario/estado/provisión/bolsa)
+        // de OTRO departamento —típico al trabajar "sin filtro"—, se bloquea. Si no, esas obras se
+        // mezclarían en un solo borrador y, además, la mano de obra del otro departamento se perdería en
+        // silencio (la MO se guarda por departamento: su personal/bolsas no son los del resuelto). El
+        // usuario debe filtrar y guardar cada departamento por separado. No aplica en 'enviar'.
+        // La MANO DE OBRA no entra en esta detección: su obra destino puede ser de otro departamento
+        // legítimamente (un operario de un área trabajando en una obra de la otra) y se guarda por persona.
+        if (in_array($departamento, ['mantenimiento', 'instalaciones'], true) && $accion !== 'enviar') {
+            $codigosPlano = array_merge(
+                array_keys((array) $request->input('aplicar', [])),
+                array_keys((array) $request->input('estado_obra', [])),
+                array_keys((array) $request->input('provision', [])),
+                array_keys((array) $request->input('asignacion_bolsa', [])),
+            );
+            $otroDepto = [];
+            foreach (array_unique($codigosPlano) as $cod) {
+                $d = User::departamentoDeCodigo((string) $cod);
+                if ($d !== null && $d !== $departamento) $otroDepto[$d] = true;
+            }
+            if (! empty($otroDepto)) {
+                return $responderError(
+                    'Estás guardando obras de mantenimiento y de instalaciones al mismo tiempo. El plano y la '
+                    .'mano de obra se guardan por departamento: filtrá por un departamento arriba y guardá cada '
+                    .'uno por separado, para no mezclarlos ni perder la mano de obra del otro.');
+            }
+        }
+
         // El cliente puede guardar SIN ?dist (entró por el menú, o abrió la página ANTES de que
         // existiera el borrador). En ese caso se REUTILIZA el borrador abierto del mismo mes/
         // departamento ANTES de decidir merge/candado: así, si otra persona ya guardó trabajo en él,
