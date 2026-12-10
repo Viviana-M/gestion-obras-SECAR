@@ -163,7 +163,7 @@ class DetalleObrasInformeCongeladoTest extends TestCase
     }
 
     #[Test]
-    public function el_excel_del_informe_congelado_trae_resumen_otros_costos_y_detalle_por_obra(): void
+    public function el_excel_del_informe_congelado_trae_resumen_y_detalle_por_obra_como_en_pantalla(): void
     {
         // Obra enviada con ingreso y un inventario aplicado (para que aparezca en el detalle por obra).
         $this->rf('O-9001', 'Ingreso', 1_000_000, '41350100');
@@ -181,8 +181,7 @@ class DetalleObrasInformeCongeladoTest extends TestCase
                 'todo'       => ['ingreso' => 1_000_000, 'cat' => [], 'costo_total' => 300_000, 'mc_pesos' => 700_000, 'mc_pct' => 70],
                 'tipos'      => ['obras' => 'Obras'],
                 'categorias' => ['EQU-MAT-SUM' => 'Equipos y materiales'],
-                'bolsas'     => [['codigo' => 'IN-UN1', 'nombre' => 'UN IN', 'otros_costos' => 200_000, 'mano_obra' => 100_000, 'neto' => 300_000]],
-                'notas'      => ['O-9001' => 'nota'],
+                'notas'      => ['O-9001' => 'Nota del coordinador'],
             ]]);
 
         Excel::fake();
@@ -192,14 +191,22 @@ class DetalleObrasInformeCongeladoTest extends TestCase
 
         Excel::assertDownloaded('Informe_Octubre_2026_v'.$ver->id.'.xlsx', function ($export) {
             $sheets = $export->sheets();
-            $this->assertCount(3, $sheets); // Resumen + Otros costos y MO + Por obra
+            $this->assertCount(2, $sheets); // Resumen + Por obra (sin la hoja de otros costos)
             $this->assertInstanceOf(\App\Exports\ResumenDistribucionExport::class, $sheets[0]);
-            $this->assertInstanceOf(\App\Exports\OtrosCostosMoExport::class, $sheets[1]);
-            $this->assertInstanceOf(\App\Exports\ReporteObrasExport::class, $sheets[2]);
-            // La hoja por obra incluye la obra del informe.
-            $this->assertStringContainsString('O-9001', json_encode($sheets[2]->array()));
-            // La hoja de otros costos trae el área congelada.
-            $this->assertStringContainsString('UN IN', json_encode($sheets[1]->array()));
+            $this->assertInstanceOf(\App\Exports\ReporteObrasExport::class, $sheets[1]);
+
+            // La hoja por obra tiene las MISMAS columnas que la pantalla (con Notas, sin Cliente ni Ajuste).
+            $rows = $sheets[1]->array();
+            $head = $rows[0];
+            $this->assertSame(['Código', 'Proyecto', 'Estado', 'Ingreso del mes', 'Inventario en tránsito',
+                'Otros costos', 'Mano de obra', 'Provisión', 'TOTAL distribuido', 'Costo total del mes',
+                'Margen del mes ($)', 'Margen (%)', 'Inv. por aplicar', 'Saldo en tránsito', 'Notas del coordinador'], $head);
+            $this->assertNotContains('Cliente', $head);
+            $this->assertNotContains('Ajuste contable (reverso)', $head);
+            // La obra y su nota aparecen.
+            $plano = json_encode($rows);
+            $this->assertStringContainsString('O-9001', $plano);
+            $this->assertStringContainsString('Nota del coordinador', $plano);
             return true;
         });
     }

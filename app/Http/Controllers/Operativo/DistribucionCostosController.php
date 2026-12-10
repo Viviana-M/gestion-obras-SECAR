@@ -3364,6 +3364,52 @@ class DistribucionCostosController extends Controller
     }
 
     /**
+     * Filas de la hoja "Por obra" del INFORME CONGELADO: las MISMAS columnas que muestra la pantalla del
+     * informe (sin Cliente ni Ajuste, con Notas del coordinador), en el mismo orden, para que el Excel sea
+     * un espejo de lo que se ve. Devuelve filas (encabezado + datos + TOTAL), celdas a pintar (col L =
+     * Margen %) y columnas de dinero.
+     *
+     * @param  array{obras: array<int,array<string,mixed>>, totales: array<string,mixed>}  $detalle
+     * @return array{filas: array<int,array<int,mixed>>, pintar: array<int,array<string,mixed>>, moneyCols: array<int,string>}
+     */
+    private function filasInformeObras(array $detalle): array
+    {
+        $head = ['Código', 'Proyecto', 'Estado', 'Ingreso del mes', 'Inventario en tránsito',
+            'Otros costos', 'Mano de obra', 'Provisión', 'TOTAL distribuido', 'Costo total del mes',
+            'Margen del mes ($)', 'Margen (%)', 'Inv. por aplicar', 'Saldo en tránsito', 'Notas del coordinador'];
+        $filas  = [$head];
+        $pintar = [];       // columna L (Margen %) pintada con el semáforo
+        $fila   = 1;
+        $fmtPct = fn ($v) => $v === null ? '—' : number_format($v, 1, ',', '.').'%';
+        $hex    = fn ($nivel) => [
+            ltrim(\App\Services\DistribucionService::COLORES_SEMAFORO[$nivel][0], '#'),
+            ltrim(\App\Services\DistribucionService::COLORES_SEMAFORO[$nivel][1], '#'),
+        ];
+
+        foreach ($detalle['obras'] as $o) {
+            $fila++;
+            [$b, $f] = $hex($o['nivel']);
+            $pintar[] = ['fila' => $fila, 'col' => 'L', 'bg' => $b, 'fg' => $f];
+
+            $filas[] = [
+                $o['codigo'], $o['nombre'], ucfirst($o['estado']),
+                round($o['ingreso']), round($o['inventario']), round($o['otros']), round($o['mo']), round($o['provision']),
+                round($o['dist_total']), round($o['costo_total']), round($o['mc']), $fmtPct($o['mc_pct']),
+                round($o['pend']), round($o['rest']), $o['nota'] ?: '—',
+            ];
+        }
+
+        $t = $detalle['totales'];
+        $filas[] = ['TOTAL', '', '', round($t['ing']), round($t['propio']), round($t['bolsa']),
+            round($t['mo']), round($t['prov']), round($t['distTot']), round($t['costoTot']),
+            round($t['mc']), $fmtPct($t['mc_pct']), round($t['pend']), round($t['rest']), ''];
+
+        $moneyCols = ['D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'M', 'N'];
+
+        return ['filas' => $filas, 'pintar' => $pintar, 'moneyCols' => $moneyCols];
+    }
+
+    /**
      * Reporte Excel de las OBRAS CON SALDO ABIERTO/PARCIAL en la cuenta 14 (inventario en
      * tránsito), para enviar a Contabilidad y Operaciones a validar. Trae todo lo de la
      * tarjeta (código, proyecto, cliente, ingresos, costos, provisión, saldo de la 14 y
@@ -3614,18 +3660,18 @@ class DistribucionCostosController extends Controller
         ];
 
         if ($formato === 'excel') {
-            // Libro COMPLETO del informe congelado: Resumen (por tipo) + Otros costos y MO + Detalle por
-            // obra, en hojas separadas. Antes solo bajaba la tabla superior (resumen).
+            // Libro del informe congelado: Resumen (por tipo) + Detalle por obra (las MISMAS columnas que
+            // muestra la pantalla). Antes solo bajaba la tabla superior (resumen).
             $det = (is_array($datos['detalleObras'] ?? null) && isset($datos['detalleObras']['obras']))
                 ? $datos['detalleObras']
                 : ['obras' => [], 'totales' => ['ing'=>0,'propio'=>0,'bolsa'=>0,'mo'=>0,'prov'=>0,
                     'distTot'=>0,'ajuste'=>0,'costoTot'=>0,'mc'=>0,'mc_pct'=>null,'pend'=>0,'rest'=>0]];
-            $r = $this->filasReporteObras($det);
+            $r = $this->filasInformeObras($det);
 
             $archivo = 'Informe_'.str_replace(' ', '_', $periodo).'_v'.$version->id.'.xlsx';
             return Excel::download(new \App\Exports\InformeCongeladoExport(
                 $datos['tabla'], $datos['todo'], $datos['tipos'], $datos['categorias'], $periodo,
-                $datos['bolsas'], $r['filas'], $r['pintar'], $r['moneyCols']
+                $r['filas'], $r['pintar'], $r['moneyCols']
             ), $archivo);
         }
 
