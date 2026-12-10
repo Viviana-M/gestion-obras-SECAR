@@ -78,6 +78,24 @@ class CostosDistribuidosSoloCerradasParcialesTest extends TestCase
     }
 
     #[Test]
+    public function el_ingreso_de_vdt_se_expone_para_el_panel(): void
+    {
+        // Venta directa (VDT): overhead que no pertenece a ningún departamento. Su ingreso se expone para
+        // sumarlo al "Ingreso del mes" del panel y cuadrar con el ERP.
+        \App\Models\RegistroFinanciero::create([
+            'codigo_proyecto' => 'VDT001', 'nombre_proyecto' => 'Venta directa', 'cuenta_contable' => '41350100',
+            'cuenta_mayor' => 'Ingreso', 'estado_er' => 200_000, 'valor_debito' => 0, 'valor_credito' => 0,
+            'mes' => 7, 'anio' => 2026,
+        ]);
+
+        $resp = $this->actingAs($this->operador())
+            ->get('/operativo/distribucion?mes=7&anio=2026&departamento=mantenimiento')
+            ->assertOk();
+
+        $this->assertEqualsWithDelta(200_000, (float) $resp->viewData('vdtIngreso'), 1);
+    }
+
+    #[Test]
     public function el_informe_congelado_lista_solo_cerradas_parciales(): void
     {
         $d = Distribucion::create([

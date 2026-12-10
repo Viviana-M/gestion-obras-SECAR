@@ -634,9 +634,15 @@
         @endif
         <div id="ec-scope" style="font-size:10px;color:#9CA3AF;font-weight:700;text-transform:uppercase;letter-spacing:.04em;margin-bottom:9px">{{ $ecDepLabel ?? 'Total del mes (MT + IN)' }}</div>
 
-        <div class="ec-row" style="margin-bottom:7px">
+        <div class="ec-row" style="margin-bottom:2px">
             <span style="font-size:12px;color:#6B7686;font-weight:600">Ingreso del mes</span>
             <b id="ec-ingreso" style="font-size:15px;font-weight:800;color:#1E2A38">$0</b>
+        </div>
+        {{-- VDT (venta directa): overhead que no pertenece a ningún departamento. Su ingreso se SUMA al
+             "Ingreso del mes" (solo en la vista total) para que cuadre con el ERP. No entra al margen. --}}
+        <div class="ec-row" id="ec-vdt-row" style="display:none;margin-bottom:7px" title="Venta directa (VDT): no se distribuye; su ingreso se incluye para cuadrar con el ERP.">
+            <span style="font-size:10px;color:#9CA3AF">incluye VDT (venta directa)</span>
+            <span id="ec-vdt" style="font-size:10px;color:#9CA3AF;font-weight:600">$0</span>
         </div>
         <div class="ec-row" style="margin-bottom:5px">
             <span style="font-size:12px;color:#6B7686;font-weight:600" title="Saldo de la cuenta 1420 a distribuir (inventario en tránsito + otros costos), acumulado al corte. Es el universo a distribuir; no cambia hasta que contabilidad aplica el plano.">Por distribuir</span>
@@ -892,6 +898,7 @@ const EC_ING    = @json($ingresoPorDepto ?? new stdClass);
 const EC_COSTO  = @json($costoGuardadoPorDepto ?? new stdClass);
 const EC_DET    = @json($costoDetPorDepto ?? new stdClass);
 const EC_PORDIST= @json($porDistribuirPorDepto ?? new stdClass);   // "Por distribuir" (saldo 1420) por depto
+const EC_VDT    = Number(@json($vdtIngreso ?? 0)) || 0;           // ingreso de VDT (venta directa): solo suma al "Ingreso del mes" en la vista total
 const EC_DEP    = @json($depEfectivo);                       // depto filtrado o null (admin: ambos)
 const EC_BLOQUEADO = @json((bool) ($bloqueado ?? false));    // versión enviada/congelada (solo lectura)
 const EC_LABELS = {mantenimiento:'Mantenimiento', instalaciones:'Instalaciones'};
@@ -1588,7 +1595,13 @@ function actualizarEstadoCierre(){
     const panel = document.getElementById('estado-cierre-panel'); if (!panel) return;
     const x = ecDatos(ecScope);
     const set = (id, v) => { const e = document.getElementById(id); if (e) e.textContent = fmt(v); };
-    set('ec-ingreso', x.ingreso); set('ec-pordist', x.pordist); set('ec-costo', x.costo);
+    // VDT (venta directa) solo suma al "Ingreso del mes" en la vista TOTAL (no es un departamento), para
+    // que cuadre con el ERP. NO entra al margen ni al costo (quedan sobre lo distribuible MT+IN).
+    const vdt = (ecScope === 'total') ? EC_VDT : 0;
+    set('ec-ingreso', x.ingreso + vdt); set('ec-pordist', x.pordist); set('ec-costo', x.costo);
+    const vdtRow = document.getElementById('ec-vdt-row');
+    if (vdtRow) vdtRow.style.display = (vdt > 0.5) ? 'flex' : 'none';
+    set('ec-vdt', vdt);
     set('ec-inv', x.inv); set('ec-otros', x.otros); set('ec-mo', x.mo); set('ec-prov', x.prov);
     const baseRow = document.getElementById('ec-base-row');
     if (baseRow) baseRow.style.display = Math.abs(x.base) > 0.5 ? '' : 'none';
