@@ -7,6 +7,7 @@ use App\Models\Distribucion;
 use App\Models\DistribucionVersion;
 use App\Models\Homologacion;
 use App\Models\ManoObraAsignacion;
+use App\Models\ObraEstado;
 use App\Models\ObservacionObra;
 use App\Models\Provision;
 use App\Models\RegistroFinanciero;
@@ -209,6 +210,35 @@ class DetalleObrasInformeCongeladoTest extends TestCase
             $this->assertStringContainsString('Nota del coordinador', $plano);
             return true;
         });
+    }
+
+    #[Test]
+    public function el_informe_lista_solo_las_obras_distribuidas_en_esa_distribucion(): void
+    {
+        $uid = $this->operador()->id;
+
+        // O-100: distribuida en esta distribución (tiene AplicacionCosto) → debe aparecer.
+        $this->rf('O-100', 'Ingreso', 1_000_000, '41350100');
+        $this->rf('O-100', 'Costos por aplicar', -300_000, '14200105');
+        // O-200: solo FACTURÓ este mes, sin distribución → NO debe aparecer.
+        $this->rf('O-200', 'Ingreso', 500_000, '41350100');
+        // O-300: cerrada SIN movimiento ($0), solo marcada cerrada → NO debe aparecer.
+        ObraEstado::create(['codigo_proyecto' => 'O-300', 'estado' => 'cerrada', 'user_id' => $uid]);
+
+        $d = Distribucion::create(['mes' => 10, 'anio' => 2026, 'departamento' => 'instalaciones', 'tipo' => 'obras',
+            'version' => 1, 'estado' => 'enviado', 'edicion_habilitada' => false, 'reemplazada' => false, 'enviado_at' => now()]);
+        AplicacionCosto::create(['distribucion_id' => $d->id, 'mes' => 10, 'anio' => 2026,
+            'codigo_proyecto' => 'O-100', 'cuenta_14' => '14200105', 'cuenta_61' => '61300105',
+            'categoria' => 'MAT', 'nombre' => 'inv', 'monto_aplicar' => 300_000, 'es_provision' => false, 'estado' => 'enviado']);
+
+        $ver = DistribucionVersion::create(['distribucion_id' => $d->id, 'evento' => 'enviado', 'user_nombre' => 'x',
+            'snapshot' => ['mes' => 10, 'anio' => 2026, 'departamento' => 'instalaciones', 'bolsas' => []]]);
+
+        $resp = $this->actingAs($this->operador())->get(route('operativo.distribucion.version', $ver->id));
+        $resp->assertOk();
+        $resp->assertSee('O-100', false);       // distribuida → sí
+        $resp->assertDontSee('O-200', false);    // solo facturó → no
+        $resp->assertDontSee('O-300', false);    // cerrada en $0 → no
     }
 
     #[Test]
