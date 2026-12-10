@@ -18,6 +18,12 @@
     @endif
     <x-slot:actions>
         <a href="{{ route('operativo.distribucion') }}" style="padding:8px 16px;background:white;border:1px solid #E5E7EB;border-radius:8px;font-size:13px;color:#6B7280;text-decoration:none">← Volver</a>
+        @if(!empty($version))
+            {{-- Informe CONGELADO: baja el libro completo (Resumen + Otros costos y MO + Detalle por obra)
+                 desde el snapshot de la versión, no un recálculo en vivo. --}}
+            <a href="{{ route('operativo.distribucion.version', ['version' => $version->id, 'formato' => 'excel']) }}"
+               style="padding:8px 16px;background:white;border:1px solid #15803D;border-radius:8px;font-size:13px;color:#15803D;text-decoration:none">⬇ Descargar Excel</a>
+        @else
         <form method="POST" action="{{ route('operativo.distribucion.resumen') }}" style="display:inline">
             @csrf
             <input type="hidden" name="mes" value="{{ $mes }}">
@@ -39,6 +45,7 @@
             @endforeach
             <button type="submit" style="padding:8px 16px;background:white;border:1px solid #15803D;border-radius:8px;font-size:13px;color:#15803D;cursor:pointer">⬇ Descargar Excel</button>
         </form>
+        @endif
     </x-slot:actions>
 </x-page-banner>
 

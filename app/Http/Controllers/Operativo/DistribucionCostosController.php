@@ -3301,7 +3301,26 @@ class DistribucionCostosController extends Controller
         $dep = $distribucion->departamento;
 
         $detalle = $this->detalleObrasDistribucion($distribucion);
+        $r = $this->filasReporteObras($detalle);
 
+        $nombresMes = [1=>'Enero',2=>'Febrero',3=>'Marzo',4=>'Abril',5=>'Mayo',6=>'Junio',7=>'Julio',8=>'Agosto',9=>'Septiembre',10=>'Octubre',11=>'Noviembre',12=>'Diciembre'];
+        $periodo = ($nombresMes[$mes] ?? $mes).'_'.$anio.'_'.ucfirst((string) $dep);
+        return Excel::download(
+            new \App\Exports\ReporteObrasExport($r['filas'], $r['pintar'], $r['moneyCols']),
+            'Distribucion_por_obra_'.$periodo.'.xlsx'
+        );
+    }
+
+    /**
+     * Arma las filas (encabezado + datos + fila TOTAL), el mapa de celdas a pintar con el semáforo y las
+     * columnas de dinero del reporte POR OBRA, a partir del detalle de una distribución. Compartido por la
+     * descarga por obra y por el informe congelado (libro de varias hojas).
+     *
+     * @param  array{obras: array<int,array<string,mixed>>, totales: array<string,mixed>}  $detalle
+     * @return array{filas: array<int,array<int,mixed>>, pintar: array<int,array<string,mixed>>, moneyCols: array<int,string>}
+     */
+    private function filasReporteObras(array $detalle): array
+    {
         // Números CRUDOS en las columnas de valores (el formato de miles lo pone Excel);
         // escribir texto "600.000" haría que Excel lo lea como 600. El % va como texto.
         // Los COMPONENTES distribuidos (propio, otros costos, MO, provisión) van ANTES del margen
@@ -3341,9 +3360,7 @@ class DistribucionCostosController extends Controller
         // Columnas de dinero (número crudo); la N (Margen %) va como texto y pintada con el semáforo.
         $moneyCols = ['E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'O', 'P'];
 
-        $nombresMes = [1=>'Enero',2=>'Febrero',3=>'Marzo',4=>'Abril',5=>'Mayo',6=>'Junio',7=>'Julio',8=>'Agosto',9=>'Septiembre',10=>'Octubre',11=>'Noviembre',12=>'Diciembre'];
-        $periodo = ($nombresMes[$mes] ?? $mes).'_'.$anio.'_'.ucfirst((string) $dep);
-        return Excel::download(new \App\Exports\ReporteObrasExport($filas, $pintar, $moneyCols), 'Distribucion_por_obra_'.$periodo.'.xlsx');
+        return ['filas' => $filas, 'pintar' => $pintar, 'moneyCols' => $moneyCols];
     }
 
     /**
@@ -3597,9 +3614,18 @@ class DistribucionCostosController extends Controller
         ];
 
         if ($formato === 'excel') {
-            $archivo = 'Resumen_'.str_replace(' ', '_', $periodo).'_v'.$version->id.'.xlsx';
-            return Excel::download(new ResumenDistribucionExport(
-                $datos['tabla'], $datos['todo'], $datos['tipos'], $datos['categorias'], $periodo
+            // Libro COMPLETO del informe congelado: Resumen (por tipo) + Otros costos y MO + Detalle por
+            // obra, en hojas separadas. Antes solo bajaba la tabla superior (resumen).
+            $det = (is_array($datos['detalleObras'] ?? null) && isset($datos['detalleObras']['obras']))
+                ? $datos['detalleObras']
+                : ['obras' => [], 'totales' => ['ing'=>0,'propio'=>0,'bolsa'=>0,'mo'=>0,'prov'=>0,
+                    'distTot'=>0,'ajuste'=>0,'costoTot'=>0,'mc'=>0,'mc_pct'=>null,'pend'=>0,'rest'=>0]];
+            $r = $this->filasReporteObras($det);
+
+            $archivo = 'Informe_'.str_replace(' ', '_', $periodo).'_v'.$version->id.'.xlsx';
+            return Excel::download(new \App\Exports\InformeCongeladoExport(
+                $datos['tabla'], $datos['todo'], $datos['tipos'], $datos['categorias'], $periodo,
+                $datos['bolsas'], $r['filas'], $r['pintar'], $r['moneyCols']
             ), $archivo);
         }
 
