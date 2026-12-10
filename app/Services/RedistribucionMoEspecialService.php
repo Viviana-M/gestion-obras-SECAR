@@ -27,6 +27,7 @@ class RedistribucionMoEspecialService
     public const CUENTAS_MO = [
         '14200506', '14200527', '14200545', '14200570', '14200572', '14200568',
         '14200569', '14200530', '14200533', '14200536', '14200539',
+        '14200515', '14200548',
     ];
 
     /** Cuentas 14 que son mano de obra (lista fija). */
