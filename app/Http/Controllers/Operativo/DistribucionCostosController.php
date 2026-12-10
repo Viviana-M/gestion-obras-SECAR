@@ -2439,6 +2439,40 @@ class DistribucionCostosController extends Controller
     }
 
     /**
+     * Resumen GENERAL (consolidado de ambos departamentos), de solo lectura, para conciliar que el
+     * ingreso total cuadre con el sistema. Incluye una fila informativa de VTD (ventas), que no
+     * pertenece a ningún departamento y no se distribuye. Lee lo distribuido GUARDADO (distribuciones
+     * enviadas del mes), no un payload del operador.
+     */
+    public function resumenGeneral(Request $request)
+    {
+        $mes  = (int) $request->input('mes', date('n'));
+        $anio = (int) $request->input('anio', date('Y'));
+
+        $datos = $this->construirResumen($mes, $anio, 'todos');
+
+        $nombresMes = [1=>'Enero',2=>'Febrero',3=>'Marzo',4=>'Abril',5=>'Mayo',6=>'Junio',7=>'Julio',8=>'Agosto',9=>'Septiembre',10=>'Octubre',11=>'Noviembre',12=>'Diciembre'];
+        $periodo = ($nombresMes[$mes] ?? '').' '.$anio;
+
+        if ($request->input('descargar') == '1') {
+            $archivo = 'Resumen_general_'.str_replace(' ', '_', $periodo).'.xlsx';
+            return Excel::download(new ResumenDistribucionExport(
+                $datos['tabla'], $datos['todo'], $datos['tipos'], $datos['categorias'], $periodo,
+                (float) ($datos['vtd_ingreso'] ?? 0)
+            ), $archivo);
+        }
+
+        return view('operativo.distribucion-resumen', array_merge($datos, [
+            'mes'          => $mes,
+            'anio'         => $anio,
+            'departamento' => 'todos',
+            'periodo'      => $periodo,
+            'descargar'    => false,
+            'general'      => true,
+        ]));
+    }
+
+    /**
      * Informe: total FACTURADO del período agrupado por tipo de obra (según tipoObra()).
      * Filtrable por mes/año y (para director/admin) por departamento. Descargable en Excel.
      */
@@ -2730,9 +2764,16 @@ class DistribucionCostosController extends Controller
 
     private function construirResumen(int $mes, int $anio, string $departamento, array $aplicar = [], array $asignBolsa = []): array
     {
+        // 'todos' = resumen GENERAL consolidado (ambos departamentos), de solo lectura, para conciliar que
+        // el ingreso total cuadre con el sistema. En ese modo lo distribuido se lee de lo GUARDADO (las
+        // distribuciones enviadas del mes), no del formulario del operador, y se agrega una fila VTD.
+        $esGeneral = ($departamento === 'todos');
         if ($departamento === 'instalaciones') {
             $tipos = ['obras' => 'Obras', 'garantia' => 'Garantías'];
             $prefijos = ['GI', 'O'];
+        } elseif ($esGeneral) {
+            $tipos = ['obras' => 'Obras', 'contrato' => 'Contratos', 'reparacion' => 'Reparaciones', 'garantia' => 'Garantías'];
+            $prefijos = ['C', 'R', 'MO', 'GM', 'GI', 'O'];
         } else {
             $tipos = ['obras' => 'Obras', 'contrato' => 'Contratos', 'reparacion' => 'Reparaciones', 'garantia' => 'Garantías'];
             $prefijos = ['C', 'R', 'MO', 'GM'];
@@ -2887,6 +2928,32 @@ class DistribucionCostosController extends Controller
             }
         }
 
+        // 4b) GENERAL: lo distribuido GUARDADO (inventario + otros costos) de las distribuciones ENVIADAS
+        //     del mes. Reemplaza al payload del operador (que aquí no existe) para que el consolidado cuadre.
+        if ($esGeneral) {
+            $distIds = Distribucion::where('mes', $mes)->where('anio', $anio)
+                ->where('estado', 'enviado')->where('reemplazada', false)->pluck('id');
+            if ($distIds->isNotEmpty()) {
+                foreach (AplicacionCosto::whereIn('distribucion_id', $distIds)
+                            ->where('es_provision', false)->where('monto_aplicar', '>', 0)->get() as $a) {
+                    $cod = (string) $a->codigo_proyecto;
+                    if (!$esDelDepto($cod) || !$contabiliza($cod)) continue;
+                    $tk = $this->tipoObra($cod);
+                    if (!isset($tabla[$tk])) continue;
+                    $h = $mapa14[(string) $a->cuenta_14] ?? null;
+                    $m = (float) $a->monto_aplicar;
+                    $tabla[$tk]['cat'][$CAT_DIST] += $m;
+                    $tabla[$tk]['detalle'][$CAT_DIST][] = [
+                        'proyecto'  => $cod,
+                        'cuenta_14' => (string) $a->cuenta_14,
+                        'cuenta_61' => (string) ($h->cuenta_61 ?? 'SIN HOMOLOGAR'),
+                        'monto'     => $m,
+                        'origen'    => $a->origen_bolsa ? 'bolsa' : 'aplic',
+                    ];
+                }
+            }
+        }
+
         // 5) Provisiones del mes (14→26): costo "sin aplicar" pero parte del total distribuido de la OT.
         foreach (\App\Models\Provision::activasEn($mes, $anio)->get() as $p) {
             $cod = (string) $p->codigo_proyecto;
@@ -2907,7 +2974,13 @@ class DistribucionCostosController extends Controller
         }
 
         // 6) Mano de obra distribuida (guardada del período/departamento): misma fuente que la tarjeta.
-        foreach ($this->manoObraDistribuidaPorObra($mes, $anio, $departamento) as $cod => $monto) {
+        //    En general se toman AMBOS departamentos.
+        $moMap = $esGeneral
+            ? array_replace(
+                $this->manoObraDistribuidaPorObra($mes, $anio, 'mantenimiento'),
+                $this->manoObraDistribuidaPorObra($mes, $anio, 'instalaciones'))
+            : $this->manoObraDistribuidaPorObra($mes, $anio, $departamento);
+        foreach ($moMap as $cod => $monto) {
             $cod = (string) $cod;
             if (!$esDelDepto($cod) || $monto == 0) continue;
             if (!$contabiliza($cod)) continue; // abiertas no cuentan
@@ -2942,11 +3015,25 @@ class DistribucionCostosController extends Controller
 
         $tabla = array_filter($tabla, fn($t) => $t['ingreso'] != 0 || $t['costo_total'] != 0);
 
+        // GENERAL: ingreso de VTD (ventas, overhead: no pertenece a ningún departamento). Es INFORMATIVO,
+        // para conciliar que el ingreso total cuadre con el sistema. No tiene costo ni se distribuye.
+        $vtdIngreso = 0.0;
+        if ($esGeneral) {
+            foreach ($ingresoMes as $cod => $val) {
+                $c = strtoupper((string) $cod);
+                if (str_starts_with($c, 'VTD') || str_starts_with($c, 'VDT')) {
+                    $vtdIngreso += (float) $val;
+                }
+            }
+        }
+
         return [
-            'tabla'      => $tabla,
-            'todo'       => $todo,
-            'tipos'      => $tipos,
-            'categorias' => $categorias,
+            'tabla'       => $tabla,
+            'todo'        => $todo,
+            'tipos'       => $tipos,
+            'categorias'  => $categorias,
+            'vtd_ingreso' => round($vtdIngreso, 2),
+            'es_general'  => $esGeneral,
         ];
     }
 

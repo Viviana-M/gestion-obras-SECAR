@@ -18,7 +18,8 @@ class ResumenDistribucionExport implements FromArray, WithEvents, WithTitle, Wit
         private array $todo,
         private array $tipos,
         private array $categorias,
-        private string $periodo
+        private string $periodo,
+        private float $vtdIngreso = 0.0
     ) {}
 
     public function title(): string
@@ -95,6 +96,23 @@ class ResumenDistribucionExport implements FromArray, WithEvents, WithTitle, Wit
         foreach ($this->tabla as $t) { $fila[] = $t['mc_pct'] === null ? '—' : $t['mc_pct'] . '%'; $fila[] = ''; }
         $fila[] = $this->todo['mc_pct'] === null ? '—' : $this->todo['mc_pct'] . '%'; $fila[] = '';
         $filas[] = $fila;
+
+        // VTD informativo (solo en el resumen general): su ingreso y el total de ingreso con VTD, para
+        // conciliar con el sistema. VTD es overhead (ventas), no se distribuye: solo suma al ingreso.
+        if ($this->vtdIngreso > 0.5) {
+            $cols = (count($this->tabla) + 1) * 2; // columnas después de ÍTEM
+            $vacias = array_fill(0, $cols, '');
+
+            $filas[] = array_merge([''], $vacias); // separador
+
+            $fila = array_merge(['VTD (ingreso informativo)'], $vacias);
+            $fila[$cols - 1] = $fmt($this->vtdIngreso);   // columna TOTAL
+            $filas[] = $fila;
+
+            $fila = array_merge(['INGRESO TOTAL + VTD'], $vacias);
+            $fila[$cols - 1] = $fmt((float) $this->todo['ingreso'] + $this->vtdIngreso);
+            $filas[] = $fila;
+        }
 
         return $filas;
     }

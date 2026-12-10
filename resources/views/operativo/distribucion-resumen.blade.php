@@ -10,15 +10,24 @@
 
 @section('content')
 
-<x-page-banner title="{{ ($informe ?? false) ? 'Informe de costos (congelado)' : 'Resumen de distribución' }} · {{ $periodo }}" icon="📊" :badge="!empty($departamento) ? ucfirst($departamento) : null">
-    @if($informe ?? false)
+@php
+    $esGeneral = $general ?? false;
+    $tituloBanner = $esGeneral ? 'Resumen general' : (($informe ?? false) ? 'Informe de costos (congelado)' : 'Resumen de distribución');
+@endphp
+<x-page-banner title="{{ $tituloBanner }} · {{ $periodo }}" icon="📊" :badge="$esGeneral ? 'Todos' : (!empty($departamento) ? ucfirst($departamento) : null)">
+    @if($esGeneral)
+        Consolidado de ambos departamentos · incluye <b>VTD</b> (informativo) para conciliar el ingreso con el sistema · solo lectura.
+    @elseif($informe ?? false)
         Cifras <b>congeladas</b> al enviar: no cambian aunque contabilidad aplique el plano.
     @else
         Ingreso, costos distribuidos y rentabilidad por tipo de proyecto.
     @endif
     <x-slot:actions>
         <a href="{{ route('operativo.distribucion') }}" style="padding:8px 16px;background:white;border:1px solid #E5E7EB;border-radius:8px;font-size:13px;color:#6B7280;text-decoration:none">← Volver</a>
-        @if(!empty($version))
+        @if($esGeneral)
+            <a href="{{ route('operativo.distribucion.resumen-general', ['mes' => $mes, 'anio' => $anio, 'descargar' => 1]) }}"
+               style="padding:8px 16px;background:white;border:1px solid #15803D;border-radius:8px;font-size:13px;color:#15803D;text-decoration:none">⬇ Descargar Excel</a>
+        @elseif(!empty($version))
             {{-- Informe CONGELADO: baja el libro completo (Resumen + Otros costos y MO + Detalle por obra)
                  desde el snapshot de la versión, no un recálculo en vivo. --}}
             <a href="{{ route('operativo.distribucion.version', ['version' => $version->id, 'formato' => 'excel']) }}"
@@ -46,6 +55,10 @@
             <button type="submit" style="padding:8px 16px;background:white;border:1px solid #15803D;border-radius:8px;font-size:13px;color:#15803D;cursor:pointer">⬇ Descargar Excel</button>
         </form>
         @endif
+        @unless($esGeneral)
+            <a href="{{ route('operativo.distribucion.resumen-general', ['mes' => $mes, 'anio' => $anio]) }}"
+               style="padding:8px 16px;background:white;border:1px solid #1B3F6E;border-radius:8px;font-size:13px;color:#1B3F6E;text-decoration:none" title="Consolidado de ambos departamentos, con VTD, para conciliar el ingreso con el sistema">📊 Resumen general</a>
+        @endunless
     </x-slot:actions>
 </x-page-banner>
 
@@ -80,6 +93,22 @@
                 <td style="padding:10px 12px;text-align:right">{{ $fmt($todo['costo_total']) }}</td>
                 <td style="padding:10px 12px;text-align:right;color:{{ ($todo['mc_pct'] ?? 0) >= 0 ? '#15803D' : '#DC2626' }}">{{ $todo['mc_pct'] === null ? '—' : $todo['mc_pct'].'%' }}</td>
             </tr>
+            {{-- VTD informativo (solo resumen general): ventas, no pertenece a ningún departamento ni se
+                 distribuye; su ingreso suma para conciliar el total con el sistema. --}}
+            @if(($general ?? false) && ($vtd_ingreso ?? 0) > 0.5)
+            <tr style="background:#FEFCE8;color:#854D0E;border-bottom:1px solid #FDE68A">
+                <td style="padding:9px 12px;font-weight:600">VTD <span style="font-size:10px;font-weight:400">· informativo (ventas, no se distribuye)</span></td>
+                <td style="padding:9px 12px;text-align:right;font-weight:600">{{ $fmt($vtd_ingreso) }}</td>
+                <td style="padding:9px 12px;text-align:right">—</td>
+                <td style="padding:9px 12px;text-align:right">—</td>
+            </tr>
+            <tr style="background:#1B3F6E;color:#fff;font-weight:800">
+                <td style="padding:10px 12px">Ingreso total + VTD</td>
+                <td style="padding:10px 12px;text-align:right">{{ $fmt($todo['ingreso'] + $vtd_ingreso) }}</td>
+                <td style="padding:10px 12px;text-align:right">—</td>
+                <td style="padding:10px 12px;text-align:right">—</td>
+            </tr>
+            @endif
         </tbody>
     </table>
 </div>
