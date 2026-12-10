@@ -197,6 +197,7 @@ Route::middleware(['auth', UsuarioActivo::class])->group(function () {
         Route::get('/operativo/distribucion', [\App\Http\Controllers\Operativo\DistribucionCostosController::class, 'index'])->middleware('modulo:operacion,editar')->name('operativo.distribucion');
         Route::post('/operativo/distribucion/guardar', [\App\Http\Controllers\Operativo\DistribucionCostosController::class, 'guardar'])->name('operativo.distribucion.guardar');
         Route::post('/operativo/distribucion/resumen', [\App\Http\Controllers\Operativo\DistribucionCostosController::class, 'resumen'])->name('operativo.distribucion.resumen');
+        Route::get ('/operativo/distribucion/resumen-general', [\App\Http\Controllers\Operativo\DistribucionCostosController::class, 'resumenGeneral'])->name('operativo.distribucion.resumen-general');
         Route::post('/operativo/distribucion/bolsa-montos', [\App\Http\Controllers\Operativo\DistribucionCostosController::class, 'guardarBolsaMontos'])->name('operativo.distribucion.bolsa-montos');
         Route::post('/operativo/provisiones', [\App\Http\Controllers\Operativo\DistribucionCostosController::class, 'crearProvision'])->name('operativo.provisiones.crear');
         Route::post('/operativo/provisiones/{provision}/reversar', [\App\Http\Controllers\Operativo\DistribucionCostosController::class, 'reversarProvision'])->name('operativo.provisiones.reversar');
