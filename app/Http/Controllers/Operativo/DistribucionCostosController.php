@@ -1015,6 +1015,7 @@ class DistribucionCostosController extends Controller
             'costoGuardadoPorDepto'=> $estadoCierre['costo'],
             'costoDetPorDepto'     => $estadoCierre['det'],
             'porDistribuirPorDepto'=> $estadoCierre['pordist'],
+            'vdtIngreso'   => $estadoCierre['vdt'],   // ingreso de VDT (venta directa), solo para el panel
             'detalleBolsas'=> $detalleBolsas,
             'destinos'     => $destinos,
             'categorias'   => $this->categorias,
@@ -3170,7 +3171,18 @@ class DistribucionCostosController extends Controller
             $porDist[$dep] = round(max(0.0, $suma), 2);
         }
 
-        return ['ingreso' => $ingreso, 'costo' => $costo, 'det' => $det, 'pordist' => $porDist];
+        // VDT (venta directa / ventas): overhead que NO pertenece a ningún departamento y NO se distribuye.
+        // Solo su INGRESO se expone, para que el "Ingreso del mes" del panel cuadre con el ERP. No entra al
+        // costo ni al margen (que quedan sobre lo distribuible MT+IN).
+        $vdt = 0.0;
+        foreach ($ingresoMesC as $cod => $val) {
+            $c = strtoupper((string) $cod);
+            if (str_starts_with($c, 'VTD') || str_starts_with($c, 'VDT')) {
+                $vdt += (float) $val;
+            }
+        }
+
+        return ['ingreso' => $ingreso, 'costo' => $costo, 'det' => $det, 'pordist' => $porDist, 'vdt' => round($vdt, 2)];
     }
 
     /**
