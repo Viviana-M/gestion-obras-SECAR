@@ -1744,7 +1744,9 @@ class DistribucionCostosController extends Controller
         if ($esAuto) {
             $accion = 'guardar';
         }
-        $responderError = fn (string $m) => $esAuto
+        // Error: JSON 422 para peticiones AJAX (autoguardado y el guardado manual por fetch, que es como
+        // guarda la pantalla) para que el front muestre el mensaje; redirect con flash para POST normal.
+        $responderError = fn (string $m) => ($esAuto || $request->ajax() || $request->wantsJson())
             ? response()->json(['ok' => false, 'error' => $m], 422)
             : back()->with('error', $m);
 
@@ -1786,22 +1788,18 @@ class DistribucionCostosController extends Controller
         // (1) del borrador existente si ya lo tiene, o (2) de las obras que vienen con datos en el
         // envío, con la regla de prefijos (User::departamentoDeCodigo). Solo se usa cuando queda
         // vacío: supervisor y admin-con-filtro siguen igual. No cambia el reparto ni el cálculo.
-        if (!in_array($departamento, ['mantenimiento', 'instalaciones'], true)) {
-            if ($distribucion && in_array($distribucion->departamento, ['mantenimiento', 'instalaciones'], true)) {
-                $departamento = $distribucion->departamento;
-            } else {
-                $deps = $this->departamentosEnPayload($request);
-                if (count($deps) === 1) {
-                    $departamento = $deps[0]; // caso típico: el admin trabaja un departamento a la vez
-                } elseif (count($deps) >= 2) {
-                    return $responderError('Estás distribuyendo obras de mantenimiento y de instalaciones al mismo tiempo. El plano se guarda por departamento: elegí uno en el filtro de arriba para separar el guardado.');
-                }
-                // count 0 (no deducible): queda vacío y lo resuelve el chequeo de abajo.
-            }
+        // Al editar un borrador CONCRETO ya abierto, su departamento es inequívoco: se usa ese.
+        if (!in_array($departamento, ['mantenimiento', 'instalaciones'], true)
+            && $distribucion && in_array($distribucion->departamento, ['mantenimiento', 'instalaciones'], true)) {
+            $departamento = $distribucion->departamento;
         }
 
-        if (!$distribucion && !in_array($departamento, ['mantenimiento', 'instalaciones'], true)) {
-            return $responderError('No pude determinar el departamento del plano. Elige mantenimiento o instalaciones en el filtro de arriba para guardar.');
+        // Guardar EXIGE un departamento: el del usuario (supervisor), el elegido en el filtro de arriba, o
+        // el del borrador que se está editando. NO se deduce en silencio de la obra, porque "sin filtro" se
+        // podía guardar mezclando departamentos y perdiendo la mano de obra del otro. Sin departamento, se
+        // bloquea con un mensaje claro para que elija uno.
+        if (!in_array($departamento, ['mantenimiento', 'instalaciones'], true)) {
+            return $responderError('No se guardó: elegí un departamento en el filtro de arriba (mantenimiento o instalaciones) antes de guardar. El plano y la mano de obra se guardan por departamento.');
         }
 
         // Guardado POR DEPARTAMENTO: si el envío trae obras del PLANO (inventario/estado/provisión/bolsa)
