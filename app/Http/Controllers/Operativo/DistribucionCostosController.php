@@ -3135,7 +3135,7 @@ class DistribucionCostosController extends Controller
      *
      * @return array{obras: array<int,array<string,mixed>>, totales: array<string,float|null>}
      */
-    private function detalleObrasDistribucion(Distribucion $distribucion, ?array $notasCongeladas = null): array
+    private function detalleObrasDistribucion(Distribucion $distribucion, ?array $notasCongeladas = null, bool $soloDistribuidas = false): array
     {
         $mes = (int) $distribucion->mes;
         $anio = (int) $distribucion->anio;
@@ -3166,18 +3166,27 @@ class DistribucionCostosController extends Controller
         $ingMes   = $this->sumaMes('Ingreso', $anio, $mes);
         $costoMes = $this->sumaMes('Costos aplicados', $anio, $mes);
 
-        // Universo = el MISMO que el resumen (obras del departamento con movimiento del mes), para que
-        // el Excel cuadre con él. Toda obra del departamento con cualquiera de: aplicación en la
-        // distribución, provisión, MO, estado cerrada, ingreso del mes o costo del mes (cta 6).
-        // Ej. OC008666: ingreso + un reverso en la 6 pero distribución 0 → igual debe aparecer.
-        $cerradasDep = ObraEstado::where('estado', 'cerrada')->pluck('codigo_proyecto')
-            ->filter(fn ($c) => $esDep($c))->values()->all();
-        $ingDep   = collect($ingMes)->keys()->filter($esDep)->values()->all();
-        $costoDep = collect($costoMes)->keys()->filter($esDep)->values()->all();
-        $codigos = array_values(array_unique(array_merge(
-            array_keys($porObra), array_keys($provPorObra), array_keys($moPorObra),
-            $cerradasDep, $ingDep, $costoDep
-        )));
+        if ($soloDistribuidas) {
+            // Informe congelado: SOLO las obras que se DISTRIBUYERON en esta distribución (inventario y
+            // otros costos vía AplicacionCosto, provisión o mano de obra del período). No se listan las
+            // cerradas en $0 sin movimiento ni las que solo facturaron sin distribuir.
+            $codigos = array_values(array_unique(array_merge(
+                array_keys($porObra), array_keys($provPorObra), array_keys($moPorObra)
+            )));
+        } else {
+            // Universo = el MISMO que el resumen (obras del departamento con movimiento del mes), para que
+            // el Excel cuadre con él. Toda obra del departamento con cualquiera de: aplicación en la
+            // distribución, provisión, MO, estado cerrada, ingreso del mes o costo del mes (cta 6).
+            // Ej. OC008666: ingreso + un reverso en la 6 pero distribución 0 → igual debe aparecer.
+            $cerradasDep = ObraEstado::where('estado', 'cerrada')->pluck('codigo_proyecto')
+                ->filter(fn ($c) => $esDep($c))->values()->all();
+            $ingDep   = collect($ingMes)->keys()->filter($esDep)->values()->all();
+            $costoDep = collect($costoMes)->keys()->filter($esDep)->values()->all();
+            $codigos = array_values(array_unique(array_merge(
+                array_keys($porObra), array_keys($provPorObra), array_keys($moPorObra),
+                $cerradasDep, $ingDep, $costoDep
+            )));
+        }
 
         // El informe (relación por obra) lista SOLO las obras que hacen parte de la distribución: las
         // cerradas/parciales (lo que se contabiliza 14→61). Las ABIERTAS no se listan, aunque tengan
@@ -3654,7 +3663,7 @@ class DistribucionCostosController extends Controller
             // se toman del snapshot tomado AL ENVIAR (congeladas); si el envío es previo al congelado y no
             // hay snapshot de notas, se usan las actuales y la vista avisa que no están congeladas.
             'detalleObras' => ($version->distribucion && in_array($version->evento, ['enviado', 'reenviado'], true))
-                ? $this->detalleObrasDistribucion($version->distribucion, is_array($snap['notas'] ?? null) ? $snap['notas'] : null)
+                ? $this->detalleObrasDistribucion($version->distribucion, is_array($snap['notas'] ?? null) ? $snap['notas'] : null, true)
                 : null,
             'notasCongeladas' => is_array($snap['notas'] ?? null),
         ];
