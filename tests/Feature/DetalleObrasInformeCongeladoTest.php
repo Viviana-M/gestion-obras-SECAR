@@ -13,6 +13,7 @@ use App\Models\RegistroFinanciero;
 use App\Models\UnBolsa;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Maatwebsite\Excel\Facades\Excel;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\Concerns\AbrePeriodoCierre;
 use Tests\TestCase;
@@ -159,6 +160,48 @@ class DetalleObrasInformeCongeladoTest extends TestCase
         $resp->assertSee('Detalle por obra (congelado al enviar)', false);
         $resp->assertSee('Nota actual sin congelar', false);        // cae a las actuales
         $resp->assertSee('Notas no congeladas', false);             // con el aviso
+    }
+
+    #[Test]
+    public function el_excel_del_informe_congelado_trae_resumen_otros_costos_y_detalle_por_obra(): void
+    {
+        // Obra enviada con ingreso y un inventario aplicado (para que aparezca en el detalle por obra).
+        $this->rf('O-9001', 'Ingreso', 1_000_000, '41350100');
+        $this->rf('O-9001', 'Costos por aplicar', -500_000, '14200105');
+        $d = Distribucion::create(['mes' => 10, 'anio' => 2026, 'departamento' => 'instalaciones', 'tipo' => 'obras',
+            'version' => 1, 'estado' => 'enviado', 'edicion_habilitada' => false, 'reemplazada' => false, 'enviado_at' => now()]);
+        AplicacionCosto::create(['distribucion_id' => $d->id, 'mes' => 10, 'anio' => 2026,
+            'codigo_proyecto' => 'O-9001', 'cuenta_14' => '14200105', 'cuenta_61' => '61300105',
+            'categoria' => 'MAT', 'nombre' => 'inv', 'monto_aplicar' => 300_000, 'es_provision' => false, 'estado' => 'enviado']);
+
+        $ver = DistribucionVersion::create(['distribucion_id' => $d->id, 'evento' => 'enviado', 'user_nombre' => 'x',
+            'snapshot' => [
+                'mes' => 10, 'anio' => 2026, 'departamento' => 'instalaciones',
+                'tabla'      => ['obras' => ['ingreso' => 1_000_000, 'cat' => [], 'costo_total' => 300_000, 'mc_pesos' => 700_000, 'mc_pct' => 70]],
+                'todo'       => ['ingreso' => 1_000_000, 'cat' => [], 'costo_total' => 300_000, 'mc_pesos' => 700_000, 'mc_pct' => 70],
+                'tipos'      => ['obras' => 'Obras'],
+                'categorias' => ['EQU-MAT-SUM' => 'Equipos y materiales'],
+                'bolsas'     => [['codigo' => 'IN-UN1', 'nombre' => 'UN IN', 'otros_costos' => 200_000, 'mano_obra' => 100_000, 'neto' => 300_000]],
+                'notas'      => ['O-9001' => 'nota'],
+            ]]);
+
+        Excel::fake();
+        $this->actingAs($this->operador())
+            ->get(route('operativo.distribucion.version', ['version' => $ver->id, 'formato' => 'excel']))
+            ->assertOk();
+
+        Excel::assertDownloaded('Informe_Octubre_2026_v'.$ver->id.'.xlsx', function ($export) {
+            $sheets = $export->sheets();
+            $this->assertCount(3, $sheets); // Resumen + Otros costos y MO + Por obra
+            $this->assertInstanceOf(\App\Exports\ResumenDistribucionExport::class, $sheets[0]);
+            $this->assertInstanceOf(\App\Exports\OtrosCostosMoExport::class, $sheets[1]);
+            $this->assertInstanceOf(\App\Exports\ReporteObrasExport::class, $sheets[2]);
+            // La hoja por obra incluye la obra del informe.
+            $this->assertStringContainsString('O-9001', json_encode($sheets[2]->array()));
+            // La hoja de otros costos trae el área congelada.
+            $this->assertStringContainsString('UN IN', json_encode($sheets[1]->array()));
+            return true;
+        });
     }
 
     #[Test]
