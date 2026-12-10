@@ -500,4 +500,31 @@ class DistribucionManoObraTest extends TestCase
     {
         foreach ($esperados as $e) $this->assertContains($e, $reales);
     }
+
+    #[Test]
+    public function las_cuentas_de_mano_de_obra_incluyen_14200515_y_14200548(): void
+    {
+        // El cliente reportó que Diana (14200515) y Arley (14200548) no se llamaban en el plano porque
+        // esas cuentas no estaban reconocidas como mano de obra. Deben estar en la lista para entrar al
+        // cruce de MO y a su plano.
+        $cuentas = \App\Services\RedistribucionMoEspecialService::CUENTAS_MO;
+        $this->assertContains('14200515', $cuentas);
+        $this->assertContains('14200548', $cuentas);
+    }
+
+    #[Test]
+    public function una_linea_en_14200515_cuenta_como_mano_de_obra_en_la_bolsa(): void
+    {
+        // Una línea en la cuenta 14200515 (ahora reconocida como MO) de una persona del maestro entra como
+        // mano de obra de la bolsa (no como otros costos), igual que el resto de cuentas de MO.
+        $this->homolog('14200515', '73950505', 'MOI');
+        TerceroManoObra::create(['cedula' => '111', 'nombre' => 'Diana', 'departamento' => 'mantenimiento', 'activo' => true]);
+        $this->rf('MTO00099', '14200515', '111', 'Diana', 545_685);
+
+        $svc = app(\App\Services\DistribucionService::class);
+        $periodo = \App\Models\Homologacion::periodo(2026, 5);
+        $bolsas = collect($svc->bolsasGrandes('mantenimiento', $periodo, 2026, 5))->keyBy('codigo');
+
+        $this->assertEqualsWithDelta(545_685, $bolsas['mantenimiento']['mano_obra'], 1);
+    }
 }
