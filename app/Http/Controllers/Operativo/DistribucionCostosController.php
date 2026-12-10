@@ -2099,9 +2099,11 @@ class DistribucionCostosController extends Controller
                     ->first();
             }
             if (!$distribucion) {
-                // Numeración separada por departamento
+                // Numeración separada por departamento Y por tipo (obras). Antes se tomaba el max de TODO
+                // el departamento, así que la distribución de "Otros costos" (tipo areas) inflaba el
+                // contador y la PRIMERA distribución de obras salía como v2 (sin historial que desplegar).
                 $version = (Distribucion::where('mes', $mes)->where('anio', $anio)
-                            ->where('departamento', $departamento)->max('version') ?? 0) + 1;
+                            ->where('departamento', $departamento)->where('tipo', 'obras')->max('version') ?? 0) + 1;
                 $distribucion = Distribucion::create([
                     'mes' => $mes, 'anio' => $anio, 'departamento' => $departamento,
                     'tipo' => 'obras', // distribución de obras (inventario en tránsito)
