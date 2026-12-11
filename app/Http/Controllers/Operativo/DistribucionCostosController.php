@@ -2412,7 +2412,9 @@ class DistribucionCostosController extends Controller
         return back()->with('error', 'No puedes eliminar los Otros costos: el plano de '.$mes.'/'.$anio.' ('.$dep.') ya fue enviado a contabilidad.');
     }
 
-    DB::transaction(function () use ($distribucion, $mes, $anio, $dep, $tipo) {
+    $reseteo = false;
+
+    DB::transaction(function () use ($distribucion, $mes, $anio, $dep, $tipo, &$reseteo) {
         // Obras que ESTE borrador trabajó (para revertir sus parciales): se captura ANTES de borrar.
         $obrasDist = AplicacionCosto::where('distribucion_id', $distribucion->id)
             ->distinct()->pluck('codigo_proyecto')
@@ -2437,55 +2439,67 @@ class DistribucionCostosController extends Controller
 
         $distribucion->delete();
 
-        // Notas, mano de obra y estados de obra NO llevan distribucion_id: son del período+departamento
-        // y la pantalla los vuelve a precargar aunque se borre el borrador. Al eliminar el borrador se
-        // revierten para dejar el mes/área TAL CUAL antes de que el borrador existiera. Solo si NO queda
-        // otra distribución viva (borrador o enviado) de ese mes/año/departamento/obras que los necesite:
-        // así no se pisa el trabajo de una versión que siga vigente.
-        if ($tipo === 'obras' && in_array($dep, ['mantenimiento', 'instalaciones'], true)) {
-            $quedaOtra = Distribucion::where('mes', $mes)->where('anio', $anio)
+        // Notas, mano de obra y estados de obra NO llevan distribucion_id: son del período+departamento y la
+        // pantalla los vuelve a precargar aunque se borre el borrador. Al eliminar se revierten para dejar el
+        // mes/área TAL CUAL antes de la distribución —incluida la mano de obra distribuida, que si no quedaba
+        // "colgada" del período sin forma de borrarla—. Solo cuando NO queda un plano de obras vivo que los
+        // use: así no se pisa el trabajo de una versión de obras que siga vigente.
+        if (in_array($dep, ['mantenimiento', 'instalaciones'], true)) {
+            $hayObrasViva = Distribucion::where('mes', $mes)->where('anio', $anio)
                 ->where('departamento', $dep)->where('tipo', 'obras')
                 ->where('reemplazada', false)
                 ->exists();
-            if (! $quedaOtra) {
-                // Mano de obra del departamento (sus bolsas/UN) en el período.
-                $moUns = UnBolsa::where('activo', true)->where('departamento', $dep)->pluck('codigo')->all();
-                if (! empty($moUns)) {
-                    ManoObraAsignacion::whereIn('bolsa_un', $moUns)
-                        ->where('mes', $mes)->where('anio', $anio)->delete();
-                }
-                // Notas de las obras de ESTE departamento en el período (otras áreas no se tocan).
-                $codsDep = ObservacionObra::where('mes', $mes)->where('anio', $anio)
-                    ->pluck('codigo_proyecto')
-                    ->filter(fn ($c) => User::departamentoDeCodigo((string) $c) === $dep)
-                    ->values()->all();
-                if (! empty($codsDep)) {
-                    ObservacionObra::where('mes', $mes)->where('anio', $anio)
-                        ->whereIn('codigo_proyecto', $codsDep)->delete();
-                }
-
-                // Estados de obra: revertir SOLO lo marcado en ESTE mes, sin reabrir cierres viejos.
-                //  - CERRADAS cuya fecha de cierre es de este mes → las cerró este borrador → reabrir.
-                //  - PARCIALES de las obras que este borrador trabajó → este borrador las marcó → reabrir.
-                // Las cerradas de meses anteriores (fecha_cierre de otro mes) NO se tocan.
-                ObraEstado::where('estado', 'cerrada')
-                    ->whereYear('fecha_cierre', $anio)->whereMonth('fecha_cierre', $mes)
-                    ->get()
-                    ->filter(fn ($e) => User::departamentoDeCodigo((string) $e->codigo_proyecto) === $dep)
-                    ->each(fn ($e) => $e->delete());
-
-                if (! empty($obrasDist)) {
-                    ObraEstado::where('estado', 'parcial')
-                        ->whereIn('codigo_proyecto', $obrasDist)
-                        ->get()
-                        ->filter(fn ($e) => User::departamentoDeCodigo((string) $e->codigo_proyecto) === $dep)
-                        ->each(fn ($e) => $e->delete());
-                }
+            if (! $hayObrasViva) {
+                // $obrasDist solo tiene valor en el borrador de obras; en el de Otros costos va vacío
+                // (las parciales se revierten por las obras que trabajó el plano de obras, aquí no hay).
+                $this->resetPeriodoDepartamento($mes, $anio, $dep, $obrasDist);
+                $reseteo = true;
             }
         }
     });
 
-    return back()->with('success', 'Borrador eliminado. El mes/área quedó como antes del borrador: se limpiaron sus otros costos, notas y mano de obra, y se revirtieron los cierres/parciales marcados en ese mes (sin reabrir cierres de meses anteriores).');
+    $msg = $reseteo
+        ? 'Borrador eliminado. El mes/área quedó como antes del borrador: se limpiaron los otros costos, la mano de obra y las notas, y se revirtieron los cierres/parciales marcados en ese mes (sin reabrir cierres de meses anteriores).'
+        : 'Borrador eliminado. Se borraron sus datos; la mano de obra y las notas se conservan porque hay otro borrador de obras vivo de ese mes/área que las usa.';
+
+    return back()->with('success', $msg);
+}
+
+/**
+ * Deja el mes/departamento como antes de la distribución: borra la mano de obra (bolsas del depto) y las
+ * notas del período/área, y revierte SOLO los estados marcados en ESE mes (cerradas cuya fecha de cierre es
+ * del mes, y parciales de las obras recibidas en $obrasParcial), sin reabrir cierres de meses anteriores.
+ */
+private function resetPeriodoDepartamento(int $mes, int $anio, string $dep, array $obrasParcial = []): void
+{
+    // Mano de obra del departamento (sus bolsas/UN) en el período.
+    $moUns = UnBolsa::where('activo', true)->where('departamento', $dep)->pluck('codigo')->all();
+    if (! empty($moUns)) {
+        ManoObraAsignacion::whereIn('bolsa_un', $moUns)->where('mes', $mes)->where('anio', $anio)->delete();
+    }
+    // Notas de las obras de ESTE departamento en el período (otras áreas no se tocan).
+    $codsDep = ObservacionObra::where('mes', $mes)->where('anio', $anio)
+        ->pluck('codigo_proyecto')
+        ->filter(fn ($c) => User::departamentoDeCodigo((string) $c) === $dep)
+        ->values()->all();
+    if (! empty($codsDep)) {
+        ObservacionObra::where('mes', $mes)->where('anio', $anio)
+            ->whereIn('codigo_proyecto', $codsDep)->delete();
+    }
+    // Estados: CERRADAS cuya fecha de cierre es de ESTE mes → reabrir. Las de meses anteriores no se tocan.
+    ObraEstado::where('estado', 'cerrada')
+        ->whereYear('fecha_cierre', $anio)->whereMonth('fecha_cierre', $mes)
+        ->get()
+        ->filter(fn ($e) => User::departamentoDeCodigo((string) $e->codigo_proyecto) === $dep)
+        ->each(fn ($e) => $e->delete());
+    // PARCIALES de las obras que trabajó el borrador de obras → reabrir.
+    if (! empty($obrasParcial)) {
+        ObraEstado::where('estado', 'parcial')
+            ->whereIn('codigo_proyecto', $obrasParcial)
+            ->get()
+            ->filter(fn ($e) => User::departamentoDeCodigo((string) $e->codigo_proyecto) === $dep)
+            ->each(fn ($e) => $e->delete());
+    }
 }
 
     /**
