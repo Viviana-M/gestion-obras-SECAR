@@ -97,7 +97,7 @@
                             <button type="submit" style="{{ $btn }};border:1px solid #DC2626;color:#DC2626;background:white;cursor:pointer">Eliminar</button>
                         </form>
                     @endif
-                    @if($a && ($a['estado'] ?? '') !== 'enviado')
+                    @if($a && ($a['estado'] ?? '') !== 'enviado' && !($o && $o['estado'] === 'enviado'))
                         <form method="POST" action="{{ route('operativo.distribucion.eliminar', $a['id']) }}" style="display:inline"
                               onsubmit="return confirm('¿Eliminar este borrador de Otros costos? Se borrarán los montos a distribuir de ese mes y área. No se puede deshacer.')">
                             @csrf @method('DELETE')

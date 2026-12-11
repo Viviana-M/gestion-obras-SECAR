@@ -148,6 +148,33 @@ class EliminarBorradorLimpiaTodoTest extends TestCase
     }
 
     #[Test]
+    public function no_se_pueden_eliminar_los_otros_costos_si_el_plano_de_obras_ya_fue_enviado(): void
+    {
+        UnBolsa::create(['codigo' => 'MANT-UN', 'nombre' => 'Mant', 'departamento' => 'mantenimiento', 'activo' => true]);
+
+        // Plano de OBRAS de ese mes/área ya ENVIADO a contabilidad.
+        Distribucion::create([
+            'mes' => 10, 'anio' => 2026, 'departamento' => 'mantenimiento', 'tipo' => 'obras',
+            'version' => 2, 'estado' => 'enviado', 'reemplazada' => false,
+        ]);
+        // Encabezado de Otros costos (siempre borrador) + su detalle.
+        $areas = Distribucion::create([
+            'mes' => 10, 'anio' => 2026, 'departamento' => 'mantenimiento', 'tipo' => 'areas',
+            'version' => 1, 'estado' => 'borrador', 'reemplazada' => false,
+        ]);
+        BolsaMonto::create(['mes' => 10, 'anio' => 2026, 'un_codigo' => 'MANT-UN', 'cuenta_14' => '14200105',
+            'tercero' => '1', 'documento' => 'D1', 'monto_distribuir' => 35000000]);
+
+        $this->actingAs($this->operador())
+            ->delete(route('operativo.distribucion.eliminar', $areas))
+            ->assertRedirect();
+
+        // No se tocó nada: el plano enviado manda.
+        $this->assertDatabaseHas('distribuciones', ['id' => $areas->id]);
+        $this->assertSame(1, BolsaMonto::where('un_codigo', 'MANT-UN')->count());
+    }
+
+    #[Test]
     public function no_limpia_mano_de_obra_ni_notas_si_queda_otra_version_viva_del_periodo(): void
     {
         UnBolsa::create(['codigo' => 'MANT-UN', 'nombre' => 'Mant', 'departamento' => 'mantenimiento', 'activo' => true]);
