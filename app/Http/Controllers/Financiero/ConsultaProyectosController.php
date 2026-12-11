@@ -176,10 +176,28 @@ class ConsultaProyectosController extends Controller
         $request->file('archivo')->move($dir, $nombre);
         $full = $dir.'/'.$nombre;
 
-        $norm = fn ($s) => strtoupper(trim(preg_replace('/\s+/', ' ', (string) $s)));
+        // Normaliza encabezados/valores a MAYÚSCULAS SIN ACENTOS: strtoupper es por bytes y NO sube las
+        // vocales acentuadas (p. ej. "Código" → "CóDIGO"), así que la columna "Código" del Excel de
+        // gerencia no coincidía con "CÓDIGO" y el archivo se rechazaba. Quitamos acentos y usamos mb_*.
+        $norm = function ($s) {
+            $s = trim(preg_replace('/\s+/', ' ', (string) $s));
+            $s = strtr($s, [
+                'á'=>'a','é'=>'e','í'=>'i','ó'=>'o','ú'=>'u','Á'=>'A','É'=>'E','Í'=>'I','Ó'=>'O','Ú'=>'U',
+                'ñ'=>'n','Ñ'=>'N','ü'=>'u','Ü'=>'U',
+            ]);
+            return mb_strtoupper($s, 'UTF-8');
+        };
         $esOt = fn ($h) => in_array($h, ['OT', 'ORDEN DE TRABAJO', 'ORDEN TRABAJO', 'CODIGO', 'CÓDIGO', 'CODIGO PROYECTO', 'CÓDIGO PROYECTO'], true);
         $esSup = fn ($h) => in_array($h, ['SUPERVISOR RESPONSABLE', 'SUPERVISOR', 'RESPONSABLE', 'RESPONSABLE OBRA', 'RESPONSABLE DE OBRA'], true);
         $esCom = fn ($h) => in_array($h, ['COMERCIAL', 'RESPONSABLE COMERCIAL'], true);
+        // Valor de responsable "vacío": celdas en blanco, solo guiones/espacios, o el sentinela
+        // "— Sin asignar —" que el propio Excel exportado trae para las obras sin responsable.
+        $limpiarResp = function ($v) use ($norm) {
+            $t = trim((string) $v);
+            if ($t === '' || trim($t, "-—– \t") === '') return null;      // vacío o solo guiones
+            if (str_contains($norm($t), 'SIN ASIGNAR')) return null;       // "— Sin asignar —"
+            return $t;
+        };
 
         $actualizados = 0;
         $vistas = [];
@@ -190,7 +208,7 @@ class ConsultaProyectosController extends Controller
             $reader->setReadDataOnly(true);
             $spreadsheet = $reader->load($full);
 
-            DB::transaction(function () use ($spreadsheet, $norm, $esOt, $esSup, $esCom, &$actualizados, &$vistas, &$huboColumnas) {
+            DB::transaction(function () use ($spreadsheet, $norm, $esOt, $esSup, $esCom, $limpiarResp, &$actualizados, &$vistas, &$huboColumnas) {
                 foreach ($spreadsheet->getSheetNames() as $sheetName) {
                     $rows = $spreadsheet->getSheetByName($sheetName)->toArray(null, true, false, false);
 
@@ -221,8 +239,8 @@ class ConsultaProyectosController extends Controller
                         $vistas[$ot] = true;
 
                         $datos = [];
-                        if (isset($map['sup'])) $datos['responsable_obra']      = trim((string) ($r[$map['sup']] ?? '')) ?: null;
-                        if (isset($map['com'])) $datos['responsable_comercial'] = trim((string) ($r[$map['com']] ?? '')) ?: null;
+                        if (isset($map['sup'])) $datos['responsable_obra']      = $limpiarResp($r[$map['sup']] ?? '');
+                        if (isset($map['com'])) $datos['responsable_comercial'] = $limpiarResp($r[$map['com']] ?? '');
                         if (empty($datos)) continue;
 
                         FichaProyecto::updateOrCreate(['codigo_proyecto' => $ot], $datos);

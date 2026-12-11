@@ -74,7 +74,10 @@
         <button type="submit" style="padding:9px 16px;background:#1B3F6E;color:white;border:none;border-radius:8px;font-size:13px;font-weight:600;cursor:pointer">Subir y actualizar</button>
     </form>
     <p style="font-size:11.5px;color:#6B7280;margin:8px 0 0">
-        Sube el Excel maestro de OTs. Debe traer la columna <b>OT</b> y <b>«Supervisor responsable»</b> y/o <b>«Comercial»</b>.
+        Sube el Excel con la relación de responsables. Debe traer una columna de código (<b>Código</b> u <b>OT</b>)
+        y una de responsable (<b>Responsable</b>, <b>Supervisor responsable</b>) y/o <b>Comercial</b>.
+        Sirve el mismo Excel que descargas aquí con «⬇ Excel» (Código · Obra · Cliente · Responsable · Tipo):
+        lo llenas con los responsables y lo vuelves a subir. Las obras que queden como «— Sin asignar —» se guardan sin responsable.
     </p>
 </details>
 @endif
