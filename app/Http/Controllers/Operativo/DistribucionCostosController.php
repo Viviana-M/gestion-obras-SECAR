@@ -2403,6 +2403,12 @@ class DistribucionCostosController extends Controller
     $tipo = (string) $distribucion->tipo;
 
     DB::transaction(function () use ($distribucion, $mes, $anio, $dep, $tipo) {
+        // Obras que ESTE borrador trabajó (para revertir sus parciales): se captura ANTES de borrar.
+        $obrasDist = AplicacionCosto::where('distribucion_id', $distribucion->id)
+            ->distinct()->pluck('codigo_proyecto')
+            ->merge(BolsaAsignacion::where('distribucion_id', $distribucion->id)->distinct()->pluck('codigo_proyecto'))
+            ->map(fn ($c) => (string) $c)->filter()->unique()->values()->all();
+
         // Líneas del plano (inventario propio y "otros costos" desde bolsa) de ESTE borrador.
         AplicacionCosto::where('distribucion_id', $distribucion->id)->delete();
         // Asignaciones de bolsa (los "otros costos") de ESTE borrador: antes quedaban huérfanas.
@@ -2410,11 +2416,11 @@ class DistribucionCostosController extends Controller
 
         $distribucion->delete();
 
-        // Notas del coordinador y mano de obra NO llevan distribucion_id: son del período+departamento
-        // y la pantalla las vuelve a precargar aunque se borre el borrador. Al eliminar el borrador se
-        // limpian para que arrancar uno nuevo quede en blanco (sin otros costos, notas ni mano de obra).
-        // Solo si NO queda otra distribución viva (borrador o enviado) de ese mes/año/departamento/obras
-        // que todavía las necesite: así no se pisa el trabajo de una versión que siga vigente.
+        // Notas, mano de obra y estados de obra NO llevan distribucion_id: son del período+departamento
+        // y la pantalla los vuelve a precargar aunque se borre el borrador. Al eliminar el borrador se
+        // revierten para dejar el mes/área TAL CUAL antes de que el borrador existiera. Solo si NO queda
+        // otra distribución viva (borrador o enviado) de ese mes/año/departamento/obras que los necesite:
+        // así no se pisa el trabajo de una versión que siga vigente.
         if ($tipo === 'obras' && in_array($dep, ['mantenimiento', 'instalaciones'], true)) {
             $quedaOtra = Distribucion::where('mes', $mes)->where('anio', $anio)
                 ->where('departamento', $dep)->where('tipo', 'obras')
@@ -2436,11 +2442,29 @@ class DistribucionCostosController extends Controller
                     ObservacionObra::where('mes', $mes)->where('anio', $anio)
                         ->whereIn('codigo_proyecto', $codsDep)->delete();
                 }
+
+                // Estados de obra: revertir SOLO lo marcado en ESTE mes, sin reabrir cierres viejos.
+                //  - CERRADAS cuya fecha de cierre es de este mes → las cerró este borrador → reabrir.
+                //  - PARCIALES de las obras que este borrador trabajó → este borrador las marcó → reabrir.
+                // Las cerradas de meses anteriores (fecha_cierre de otro mes) NO se tocan.
+                ObraEstado::where('estado', 'cerrada')
+                    ->whereYear('fecha_cierre', $anio)->whereMonth('fecha_cierre', $mes)
+                    ->get()
+                    ->filter(fn ($e) => User::departamentoDeCodigo((string) $e->codigo_proyecto) === $dep)
+                    ->each(fn ($e) => $e->delete());
+
+                if (! empty($obrasDist)) {
+                    ObraEstado::where('estado', 'parcial')
+                        ->whereIn('codigo_proyecto', $obrasDist)
+                        ->get()
+                        ->filter(fn ($e) => User::departamentoDeCodigo((string) $e->codigo_proyecto) === $dep)
+                        ->each(fn ($e) => $e->delete());
+                }
             }
         }
     });
 
-    return back()->with('success', 'Borrador eliminado. Se limpiaron sus otros costos, notas y mano de obra.');
+    return back()->with('success', 'Borrador eliminado. El mes/área quedó como antes del borrador: se limpiaron sus otros costos, notas y mano de obra, y se revirtieron los cierres/parciales marcados en ese mes (sin reabrir cierres de meses anteriores).');
 }
 
     /**
