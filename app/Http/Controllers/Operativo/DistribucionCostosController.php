@@ -2396,9 +2396,51 @@ class DistribucionCostosController extends Controller
     if ($distribucion->estado === 'enviado') {
         return back()->with('error', 'No puedes eliminar un borrador ya enviado a contabilidad.');
     }
-    AplicacionCosto::where('distribucion_id', $distribucion->id)->delete();
-    $distribucion->delete();
-    return back()->with('success', 'Borrador eliminado.');
+
+    $mes  = (int) $distribucion->mes;
+    $anio = (int) $distribucion->anio;
+    $dep  = (string) $distribucion->departamento;
+    $tipo = (string) $distribucion->tipo;
+
+    DB::transaction(function () use ($distribucion, $mes, $anio, $dep, $tipo) {
+        // Líneas del plano (inventario propio y "otros costos" desde bolsa) de ESTE borrador.
+        AplicacionCosto::where('distribucion_id', $distribucion->id)->delete();
+        // Asignaciones de bolsa (los "otros costos") de ESTE borrador: antes quedaban huérfanas.
+        BolsaAsignacion::where('distribucion_id', $distribucion->id)->delete();
+
+        $distribucion->delete();
+
+        // Notas del coordinador y mano de obra NO llevan distribucion_id: son del período+departamento
+        // y la pantalla las vuelve a precargar aunque se borre el borrador. Al eliminar el borrador se
+        // limpian para que arrancar uno nuevo quede en blanco (sin otros costos, notas ni mano de obra).
+        // Solo si NO queda otra distribución viva (borrador o enviado) de ese mes/año/departamento/obras
+        // que todavía las necesite: así no se pisa el trabajo de una versión que siga vigente.
+        if ($tipo === 'obras' && in_array($dep, ['mantenimiento', 'instalaciones'], true)) {
+            $quedaOtra = Distribucion::where('mes', $mes)->where('anio', $anio)
+                ->where('departamento', $dep)->where('tipo', 'obras')
+                ->where('reemplazada', false)
+                ->exists();
+            if (! $quedaOtra) {
+                // Mano de obra del departamento (sus bolsas/UN) en el período.
+                $moUns = UnBolsa::where('activo', true)->where('departamento', $dep)->pluck('codigo')->all();
+                if (! empty($moUns)) {
+                    ManoObraAsignacion::whereIn('bolsa_un', $moUns)
+                        ->where('mes', $mes)->where('anio', $anio)->delete();
+                }
+                // Notas de las obras de ESTE departamento en el período (otras áreas no se tocan).
+                $codsDep = ObservacionObra::where('mes', $mes)->where('anio', $anio)
+                    ->pluck('codigo_proyecto')
+                    ->filter(fn ($c) => User::departamentoDeCodigo((string) $c) === $dep)
+                    ->values()->all();
+                if (! empty($codsDep)) {
+                    ObservacionObra::where('mes', $mes)->where('anio', $anio)
+                        ->whereIn('codigo_proyecto', $codsDep)->delete();
+                }
+            }
+        }
+    });
+
+    return back()->with('success', 'Borrador eliminado. Se limpiaron sus otros costos, notas y mano de obra.');
 }
 
     /**
