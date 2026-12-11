@@ -6,6 +6,7 @@ use App\Models\AplicacionCosto;
 use App\Models\BolsaAsignacion;
 use App\Models\Distribucion;
 use App\Models\ManoObraAsignacion;
+use App\Models\ObraEstado;
 use App\Models\ObservacionObra;
 use App\Models\UnBolsa;
 use App\Models\User;
@@ -86,6 +87,36 @@ class EliminarBorradorLimpiaTodoTest extends TestCase
         $this->assertSame(1, BolsaAsignacion::where('distribucion_id', $dInst->id)->count());
         $this->assertSame(1, ObservacionObra::where('codigo_proyecto', 'O-1')->count());
         $this->assertSame(1, ManoObraAsignacion::where('bolsa_un', 'INST-UN')->count());
+    }
+
+    #[Test]
+    public function eliminar_revierte_cierres_y_parciales_del_mes_pero_conserva_cierres_de_meses_anteriores(): void
+    {
+        UnBolsa::create(['codigo' => 'MANT-UN', 'nombre' => 'Mant', 'departamento' => 'mantenimiento', 'activo' => true]);
+
+        $d = Distribucion::create([
+            'mes' => 7, 'anio' => 2026, 'departamento' => 'mantenimiento', 'tipo' => 'obras',
+            'version' => 1, 'estado' => 'borrador', 'reemplazada' => false,
+        ]);
+        $this->sembrarDatos($d, 'C-1', 'MANT-UN');   // obra trabajada en el borrador
+        $this->sembrarDatos($d, 'C-2', 'MANT-UN');   // otra obra trabajada
+
+        // C-1 cerrada EN este mes (julio 2026) → debe reabrirse.
+        ObraEstado::create(['codigo_proyecto' => 'C-1', 'estado' => 'cerrada', 'fecha_cierre' => '2026-07-31']);
+        // C-2 marcada parcial por este borrador → debe reabrirse.
+        ObraEstado::create(['codigo_proyecto' => 'C-2', 'estado' => 'parcial', 'fecha_cierre' => null]);
+        // C-9 cerrada en un mes ANTERIOR (junio) → NO debe tocarse.
+        ObraEstado::create(['codigo_proyecto' => 'C-9', 'estado' => 'cerrada', 'fecha_cierre' => '2026-06-30']);
+
+        $this->actingAs($this->operador())
+            ->delete(route('operativo.distribucion.eliminar', $d))
+            ->assertRedirect();
+
+        // Lo marcado en julio se revirtió (las filas de estado se eliminan → vuelven al cálculo automático).
+        $this->assertSame(0, ObraEstado::where('codigo_proyecto', 'C-1')->count());
+        $this->assertSame(0, ObraEstado::where('codigo_proyecto', 'C-2')->count());
+        // El cierre de junio se mantiene intacto.
+        $this->assertDatabaseHas('obras_estado', ['codigo_proyecto' => 'C-9', 'estado' => 'cerrada']);
     }
 
     #[Test]
