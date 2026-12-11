@@ -70,26 +70,14 @@ class DistribucionCostosController extends Controller
             $k = $d->mes.'|'.$d->anio.'|'.($d->departamento ?? '');
             if (! isset($grupos[$k])) {
                 $grupos[$k] = ['mes' => (int) $d->mes, 'anio' => (int) $d->anio, 'departamento' => $d->departamento,
-                    'obras' => null, 'areas' => null, 'historial' => []];
+                    'obras' => null, 'areas' => null, 'obras_dist_ids' => []];
             }
             $tipo = ($d->tipo ?? 'obras') === 'areas' ? 'areas' : 'obras';
 
-            // Historial: TODAS las versiones de obras del grupo (incluidas las reemplazadas), para que
-            // el trabajo de versiones anteriores no quede oculto detrás del vigente. Usa los totales ya
-            // cargados (sin consultas pesadas por versión); provisión/MO son del período, no por versión.
+            // Ids de las distribuciones de OBRAS del grupo (vigente + reemplazadas): sirven para listar el
+            // historial de GUARDADOS (cada guardado quedó como una versión con su foto de los números).
             if ($tipo === 'obras') {
-                // Mismo criterio contabilizable (solo cerradas/parciales) que el vigente, para que el
-                // aviso de "incompleto" compare peras con peras.
-                $ch = $this->distribuidoContabilizable($d);
-                $grupos[$k]['historial'][] = [
-                    'id' => $d->id, 'version' => (int) $d->version, 'estado' => $d->estado,
-                    'reemplazada' => (bool) $d->reemplazada,
-                    'usuario' => $usuarios[$d->guardado_por] ?? '—',
-                    'guardado_at' => $d->updated_at,
-                    'obras' => $ch['obras'],
-                    'total' => $ch['aplicado'],
-                    'version_final_id' => $finales[$d->id]->id ?? null,
-                ];
+                $grupos[$k]['obras_dist_ids'][] = $d->id;
             }
 
             if ($grupos[$k][$tipo] !== null) continue; // ya tomamos el vigente (mayor versión) de este tipo
@@ -123,8 +111,28 @@ class DistribucionCostosController extends Controller
             }
         }
 
+        // Historial de GUARDADOS: cada versión (guardado/enviado/reenviado) de las distribuciones de obras
+        // del grupo, con la foto de sus números (total distribuido y MC% del snapshot). Así un borrador
+        // guardado varias veces por distintas personas muestra cada guardado (quién, cuándo, cuánto).
+        $obrasDistIds = collect($grupos)->pluck('obras_dist_ids')->flatten()->filter()->unique()->values();
+        // Se extraen SOLO los números que se muestran (total distribuido, MC%, N° obras) del snapshot con
+        // json_extract, para no cargar los snapshots completos (pesados) en la lista.
+        $eventosPorDist = $obrasDistIds->isEmpty()
+            ? collect()
+            : DistribucionVersion::whereIn('distribucion_id', $obrasDistIds->all())
+                ->whereIn('evento', ['guardado', 'enviado', 'reenviado'])
+                ->orderByDesc('id')
+                ->selectRaw(
+                    'id, distribucion_id, evento, user_nombre, created_at, '
+                    .'json_extract(snapshot, \'$.todo.mc_pct\') as mc_pct, '
+                    .'json_extract(snapshot, \'$.todo.cat."Distribuido por operaciones"\') as distribuido, '
+                    .'json_extract(snapshot, \'$.obras_count\') as obras_count'
+                )
+                ->get()
+                ->groupBy('distribucion_id');
+
         // Una fila unificada por (período, departamento), con los datos de ambos orígenes y sus etiquetas.
-        $filas = collect($grupos)->map(function ($g) {
+        $filas = collect($grupos)->map(function ($g) use ($eventosPorDist) {
             $o = $g['obras']; $a = $g['areas'];
             $guardadoAt  = $o['guardado_at'] ?? $a['guardado_at'] ?? null;
             $guardadoPor = $o['guardado_por'] ?? $a['guardado_por'] ?? '—';
@@ -132,8 +140,20 @@ class DistribucionCostosController extends Controller
                 $guardadoAt = $a['guardado_at']; $guardadoPor = $a['guardado_por'];
             }
 
-            $historial = $g['historial'];
-            $maxObrasHist = empty($historial) ? 0 : max(array_column($historial, 'obras'));
+            $historial = collect($g['obras_dist_ids'] ?? [])
+                ->flatMap(fn ($id) => $eventosPorDist->get($id, collect()))
+                ->sortByDesc('id')->values()
+                ->map(fn ($ev) => [
+                    'id'          => $ev->id,
+                    'evento'      => (string) $ev->evento,
+                    'usuario'     => $ev->user_nombre ?: '—',
+                    'guardado_at' => $ev->created_at,
+                    'total'       => (float) ($ev->distribuido ?? 0),
+                    'mc_pct'      => $ev->mc_pct !== null ? (float) $ev->mc_pct : null,
+                    'obras'       => $ev->obras_count !== null ? (int) $ev->obras_count : null,
+                ])->all();
+            $obrasHistVals = array_filter(array_column($historial, 'obras'), fn ($v) => $v !== null);
+            $maxObrasHist = empty($obrasHistVals) ? 0 : max($obrasHistVals);
             // Aviso ámbar: el vigente luce incompleto si tiene bastantes menos obras que una versión
             // anterior del mismo grupo (menos de la mitad del máximo histórico y ≥ 3 obras de diferencia).
             $obrasVigente = $o['obras'] ?? 0;
@@ -3211,6 +3231,7 @@ class DistribucionCostosController extends Controller
         $datos['mes']          = $mes;
         $datos['anio']         = $anio;
         $datos['departamento'] = $departamento;
+        $datos['obras_count']  = count($aplicar); // N° de obras distribuidas (para el historial de guardados)
 
         return $datos;
     }

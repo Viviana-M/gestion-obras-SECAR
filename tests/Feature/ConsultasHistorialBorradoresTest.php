@@ -4,14 +4,18 @@ namespace Tests\Feature;
 
 use App\Models\AplicacionCosto;
 use App\Models\Distribucion;
+use App\Models\DistribucionVersion;
+use App\Models\ObraEstado;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\Test;
 use Tests\TestCase;
 
 /**
- * El "Informe de costos" muestra, por (mes, departamento), el historial de TODAS las versiones de
- * obras (incluidas las reemplazadas) y avisa cuando el vigente luce incompleto frente al historial.
+ * "Mis distribuciones" muestra, por (mes, departamento), el historial de GUARDADOS de obras: cada
+ * guardado/envío quedó como una versión con la foto de sus números (quién, cuándo, total, MC%). Así un
+ * borrador guardado varias veces por distintas personas muestra cada guardado, y avisa si el vigente
+ * luce incompleto frente a un guardado anterior más grande.
  */
 class ConsultasHistorialBorradoresTest extends TestCase
 {
@@ -23,59 +27,60 @@ class ConsultasHistorialBorradoresTest extends TestCase
             'permisos_modulos' => ['operacion' => 'editar']]);
     }
 
-    private function dist(int $version, bool $reemplazada, int $guardadoPor): Distribucion
+    private function snap(float $distribuido, ?float $mcPct, int $obras): array
     {
-        return Distribucion::create([
-            'mes' => 10, 'anio' => 2026, 'departamento' => 'mantenimiento', 'tipo' => 'obras',
-            'version' => $version, 'estado' => 'borrador', 'edicion_habilitada' => false,
-            'reemplazada' => $reemplazada, 'guardado_por' => $guardadoPor,
-        ]);
-    }
-
-    private function aplicar(Distribucion $d, string $cod, float $monto, int $uid): void
-    {
-        // Obra distribuida → va PARCIAL (así se contabiliza; una abierta no contaría en el total).
-        \App\Models\ObraEstado::updateOrCreate(['codigo_proyecto' => $cod], ['estado' => 'parcial']);
-        AplicacionCosto::create(['distribucion_id' => $d->id, 'mes' => 10, 'anio' => 2026,
-            'codigo_proyecto' => $cod, 'cuenta_14' => '14200105', 'cuenta_61' => '61300105',
-            'categoria' => 'MAT', 'nombre' => 'c', 'monto_aplicar' => $monto, 'es_provision' => false,
-            'estado' => 'ok', 'user_id' => $uid]);
+        return [
+            'mes' => 10, 'anio' => 2026, 'departamento' => 'mantenimiento',
+            'todo' => ['ingreso' => 0, 'cat' => ['Distribuido por operaciones' => $distribuido], 'mc_pct' => $mcPct],
+            'obras_count' => $obras,
+        ];
     }
 
     #[Test]
-    public function muestra_el_historial_y_avisa_si_el_vigente_luce_incompleto(): void
+    public function muestra_el_historial_de_guardados_y_avisa_si_el_vigente_luce_incompleto(): void
     {
         $nubia   = $this->user('Nubia');
         $brandon = $this->user('Brandon');
 
-        // v1 (reemplazada): Nubia con 6 obras.
-        $v1 = $this->dist(1, true, $nubia->id);
-        foreach (['C-1','C-2','C-3','C-4','C-5','C-6'] as $c) $this->aplicar($v1, $c, 1000, $nubia->id);
-        // v2 (vigente): Brandon con 1 obra.
-        $v2 = $this->dist(2, false, $brandon->id);
-        $this->aplicar($v2, 'C-1', 500, $brandon->id);
+        // Un borrador de obras del período, guardado dos veces por distintas personas.
+        $d = Distribucion::create([
+            'mes' => 10, 'anio' => 2026, 'departamento' => 'mantenimiento', 'tipo' => 'obras',
+            'version' => 1, 'estado' => 'borrador', 'edicion_habilitada' => false,
+            'reemplazada' => false, 'guardado_por' => $brandon->id,
+        ]);
+        // Vigente: 1 obra distribuida (parcial, para que cuente).
+        ObraEstado::updateOrCreate(['codigo_proyecto' => 'C-1'], ['estado' => 'parcial']);
+        AplicacionCosto::create(['distribucion_id' => $d->id, 'mes' => 10, 'anio' => 2026,
+            'codigo_proyecto' => 'C-1', 'cuenta_14' => '14200105', 'cuenta_61' => '61300105',
+            'categoria' => 'MAT', 'nombre' => 'c', 'monto_aplicar' => 500, 'es_provision' => false, 'estado' => 'ok']);
+
+        // Guardado 1 (anterior): Nubia, 6 obras / 6000. Guardado 2 (último): Brandon, 1 obra / 500.
+        DistribucionVersion::create(['distribucion_id' => $d->id, 'evento' => 'guardado',
+            'user_nombre' => 'Nubia', 'snapshot' => $this->snap(6000, 55.0, 6)]);
+        DistribucionVersion::create(['distribucion_id' => $d->id, 'evento' => 'guardado',
+            'user_nombre' => 'Brandon', 'snapshot' => $this->snap(500, 40.0, 1)]);
 
         $fila = collect($this->actingAs($brandon)->get(route('operativo.distribucion.consultas'))->viewData('filas'))
             ->firstWhere('departamento', 'mantenimiento');
 
         $this->assertNotNull($fila);
-        $this->assertSame(1, $fila['obras']['obras']);          // vigente = v2, 1 obra
-        $this->assertSame(6, $fila['max_obras_historial']);     // la anterior tuvo 6
-        $this->assertTrue($fila['incompleto']);                 // salta la alerta ámbar
-        $this->assertCount(2, $fila['historial']);              // ambas versiones en el historial
+        $this->assertCount(2, $fila['historial']);               // dos guardados
+        $this->assertSame(6, $fila['max_obras_historial']);      // el anterior tuvo 6
+        $this->assertTrue($fila['incompleto']);                  // salta la alerta ámbar (vigente 1 << 6)
 
-        // El historial trae la vigente y la reemplazada, ordenadas por versión desc.
-        $this->assertSame(2, $fila['historial'][0]['version']);
-        $this->assertFalse($fila['historial'][0]['reemplazada']);   // v2 vigente
+        // Último primero (orden por id desc): Brandon.
         $this->assertSame('Brandon', $fila['historial'][0]['usuario']);
-        $this->assertSame(1, $fila['historial'][1]['version']);
-        $this->assertTrue($fila['historial'][1]['reemplazada']);    // v1 reemplazada
-        $this->assertSame(6, $fila['historial'][1]['obras']);
+        $this->assertSame('guardado', $fila['historial'][0]['evento']);
+        $this->assertEqualsWithDelta(500, $fila['historial'][0]['total'], 1);
+        $this->assertSame(1, $fila['historial'][0]['obras']);
+        // El anterior: Nubia, 6 obras / 6000.
         $this->assertSame('Nubia', $fila['historial'][1]['usuario']);
+        $this->assertSame(6, $fila['historial'][1]['obras']);
+        $this->assertEqualsWithDelta(6000, $fila['historial'][1]['total'], 1);
 
-        // En pantalla aparece el aviso y el desplegable del historial.
+        // En pantalla aparece el desplegable del historial de guardados y el aviso de incompleto.
         $html = $this->actingAs($brandon)->get(route('operativo.distribucion.consultas'))->getContent();
-        $this->assertStringContainsString('Ver historial de borradores', $html);
+        $this->assertStringContainsString('Ver historial de guardados', $html);
         $this->assertStringContainsString('Revisá el historial por si quedó incompleto', $html);
     }
 }
