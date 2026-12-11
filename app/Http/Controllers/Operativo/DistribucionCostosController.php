@@ -41,6 +41,10 @@ class DistribucionCostosController extends Controller
 
     private DistribucionService $svc;
 
+    /** Memo por request: evita recomputar agregaciones idénticas (sumaMes/sumaAcum/MO) que el panel
+     *  "Estado del cierre" y el resumen repiten varias veces en la misma carga de la pantalla. */
+    private array $memo = [];
+
     public function __construct()
     {
         $this->svc = new DistribucionService();
@@ -208,7 +212,7 @@ class DistribucionCostosController extends Controller
             if ($cont((string) $cod)) $mo += (float) $m;
         }
 
-        $prov = (float) \App\Models\Provision::activasEn($mes, $anio)->get()
+        $prov = (float) $this->provisionesActivas($mes, $anio)
             ->filter(fn ($p) => \App\Models\User::departamentoDeCodigo((string) $p->codigo_proyecto) === $dep
                 && $cont((string) $p->codigo_proyecto))
             ->sum('monto');
@@ -630,7 +634,7 @@ class DistribucionCostosController extends Controller
         }
 
         // Provisiones ACTIVAS al período (se arrastran cada mes hasta reversarlas).
-        $provisionesPorObra = \App\Models\Provision::activasEn($mes, $anio)->get()->groupBy('codigo_proyecto');
+        $provisionesPorObra = $this->provisionesActivas($mes, $anio)->groupBy('codigo_proyecto');
         // Períodos con plano ENVIADO a contabilidad: una provisión de un período ya enviado solo se
         // puede REVERSAR; si su período aún no se ha enviado es "del mes · no enviada" y se ELIMINA.
         $periodosEnviados = \App\Models\Distribucion::where('estado', 'enviado')
@@ -2780,6 +2784,15 @@ class DistribucionCostosController extends Controller
      */
     private function manoObraDistribuidaPorObra(int $mes, int $anio, ?string $departamento): array
     {
+        $memoKey = 'moDist|'.$mes.'|'.$anio.'|'.($departamento ?? 'todos');
+        if (array_key_exists($memoKey, $this->memo)) {
+            return $this->memo[$memoKey];
+        }
+        return $this->memo[$memoKey] = $this->manoObraDistribuidaPorObraRaw($mes, $anio, $departamento);
+    }
+
+    private function manoObraDistribuidaPorObraRaw(int $mes, int $anio, ?string $departamento): array
+    {
         $deptos = $departamento ? [$departamento] : array_keys(DistribucionService::DEPARTAMENTOS);
         $moUns  = UnBolsa::where('activo', true)->whereIn('departamento', $deptos)->pluck('codigo')->all();
         if (empty($moUns)) {
@@ -2804,7 +2817,7 @@ class DistribucionCostosController extends Controller
      */
     private function provisionDistribuidaPorDepartamento(int $mes, int $anio, ?string $departamento): float
     {
-        return (float) \App\Models\Provision::activasEn($mes, $anio)->get()
+        return (float) $this->provisionesActivas($mes, $anio)
             ->filter(fn ($p) => $departamento === null
                 || User::departamentoDeCodigo((string) $p->codigo_proyecto) === $departamento)
             ->sum('monto');
@@ -2847,7 +2860,7 @@ class DistribucionCostosController extends Controller
         // retroactivamente informes ya entregados.
         $periodoContable = Homologacion::periodo($anio, $mes);
 
-        $homolAll = Homologacion::vigentesEn($periodoContable)
+        $homolAll = $this->memo['homolVig|' . $periodoContable] ??= Homologacion::vigentesEn($periodoContable)
             ->get(['cuenta_14', 'cuenta_61', 'estructura']);
 
         $mapa14 = $homolAll->keyBy(fn($h) => (string) $h->cuenta_14);
@@ -2874,7 +2887,7 @@ class DistribucionCostosController extends Controller
         };
 
         // Costo ya en cuenta 6, con el origen para separar base vs. ajuste contable (reverso).
-        $costoC6Cat = RegistroFinanciero::where('cuenta_mayor', 'Costos aplicados')
+        $costoC6Cat = $this->memo['costoC6Cat|' . $anio . '|' . $mes] ??= RegistroFinanciero::where('cuenta_mayor', 'Costos aplicados')
             ->where('anio', $anio)->where('mes', $mes)
             ->selectRaw('codigo_proyecto, origen, cuenta_contable, descripcion, SUM(estado_er) as total')
             ->groupBy('codigo_proyecto', 'origen', 'cuenta_contable', 'descripcion')
@@ -3003,7 +3016,7 @@ class DistribucionCostosController extends Controller
         }
 
         // 5) Provisiones del mes (14→26): costo "sin aplicar" pero parte del total distribuido de la OT.
-        foreach (\App\Models\Provision::activasEn($mes, $anio)->get() as $p) {
+        foreach ($this->provisionesActivas($mes, $anio) as $p) {
             $cod = (string) $p->codigo_proyecto;
             if (!$esDelDepto($cod)) continue;
             if (!$contabiliza($cod)) continue; // abiertas no cuentan
@@ -3146,7 +3159,7 @@ class DistribucionCostosController extends Controller
             $costo[$dep]   = round((float) $r['todo']['costo_total'], 2);
 
             // Provisión y MO del depto (mismas fuentes que construirResumen), para el desglose.
-            $provSaved = (float) \App\Models\Provision::activasEn($mes, $anio)->get()
+            $provSaved = (float) $this->provisionesActivas($mes, $anio)
                 ->filter(fn ($p) => $this->empiezaPorAlguno((string) $p->codigo_proyecto, $prefijos)
                     && $contabiliza((string) $p->codigo_proyecto))
                 ->sum('monto');
@@ -3302,7 +3315,7 @@ class DistribucionCostosController extends Controller
         // Provisión (14→26) y mano de obra distribuida por obra, del mismo período/departamento.
         // Misma definición que la tarjeta y el resumen → el "TOTAL distribuido" cuadra entre los tres.
         $esDep = fn ($cod) => \App\Models\User::departamentoDeCodigo((string) $cod) === $dep;
-        $provPorObra = \App\Models\Provision::activasEn($mes, $anio)->get()
+        $provPorObra = $this->provisionesActivas($mes, $anio)
             ->groupBy('codigo_proyecto')->map(fn ($g) => (float) $g->sum('monto'))
             ->filter(fn ($v, $cod) => $esDep($cod))->all();
         $moPorObra = array_filter(
@@ -3635,7 +3648,7 @@ class DistribucionCostosController extends Controller
         $nombreMov= RegistroFinanciero::whereIn('codigo_proyecto', $codigos)->pluck('nombre_proyecto', 'codigo_proyecto');
         $cerradas = ProyectoCerrado::pluck('codigo_proyecto')->flip();
         $estadoManual = ObraEstado::pluck('estado', 'codigo_proyecto');
-        $provPorObra  = \App\Models\Provision::activasEn($mes, $anio)->get()
+        $provPorObra  = $this->provisionesActivas($mes, $anio)
             ->groupBy('codigo_proyecto')->map(fn ($g) => (float) $g->sum('monto'));
 
         // Aplicado ya guardado en la última distribución de obras del período (propio y bolsa).
@@ -3885,14 +3898,20 @@ class DistribucionCostosController extends Controller
         $this->svc->calcularMargenes($o);
     }
 
+    /** Provisiones activas del período (memoizado por request): el resumen y el panel la piden varias veces. */
+    private function provisionesActivas(int $mes, int $anio)
+    {
+        return $this->memo['provActivas|'.$mes.'|'.$anio] ??= \App\Models\Provision::activasEn($mes, $anio)->get();
+    }
+
     private function sumaMes(string $cm, int $anio, int $mes)
     {
-        return $this->svc->sumaMes($cm, $anio, $mes);
+        return $this->memo['sumaMes|'.$cm.'|'.$anio.'|'.$mes] ??= $this->svc->sumaMes($cm, $anio, $mes);
     }
 
     private function sumaAcum(string $cm, int $anio, int $mes)
     {
-        return $this->svc->sumaAcum($cm, $anio, $mes);
+        return $this->memo['sumaAcum|'.$cm.'|'.$anio.'|'.$mes] ??= $this->svc->sumaAcum($cm, $anio, $mes);
     }
 
     private function repartoFifo(array $lineas, float $tope): array
