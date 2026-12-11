@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\AplicacionCosto;
 use App\Models\BolsaAsignacion;
+use App\Models\BolsaMonto;
 use App\Models\Distribucion;
 use App\Models\ManoObraAsignacion;
 use App\Models\ObraEstado;
@@ -117,6 +118,33 @@ class EliminarBorradorLimpiaTodoTest extends TestCase
         $this->assertSame(0, ObraEstado::where('codigo_proyecto', 'C-2')->count());
         // El cierre de junio se mantiene intacto.
         $this->assertDatabaseHas('obras_estado', ['codigo_proyecto' => 'C-9', 'estado' => 'cerrada']);
+    }
+
+    #[Test]
+    public function eliminar_borrador_de_otros_costos_borra_tambien_su_detalle_de_bolsa_montos(): void
+    {
+        UnBolsa::create(['codigo' => 'MANT-UN', 'nombre' => 'Mant', 'departamento' => 'mantenimiento', 'activo' => true]);
+        UnBolsa::create(['codigo' => 'INST-UN', 'nombre' => 'Inst', 'departamento' => 'instalaciones', 'activo' => true]);
+
+        // Encabezado "Otros costos" (tipo areas) + su detalle en bolsa_montos, por departamento.
+        $areas = Distribucion::create([
+            'mes' => 11, 'anio' => 2026, 'departamento' => 'mantenimiento', 'tipo' => 'areas',
+            'version' => 1, 'estado' => 'borrador', 'reemplazada' => false,
+        ]);
+        BolsaMonto::create(['mes' => 11, 'anio' => 2026, 'un_codigo' => 'MANT-UN', 'cuenta_14' => '14200105',
+            'tercero' => '1', 'documento' => 'D1', 'monto_distribuir' => 38650322]);
+        BolsaMonto::create(['mes' => 11, 'anio' => 2026, 'un_codigo' => 'INST-UN', 'cuenta_14' => '14200105',
+            'tercero' => '2', 'documento' => 'D2', 'monto_distribuir' => 1000000]);
+
+        $this->actingAs($this->operador())
+            ->delete(route('operativo.distribucion.eliminar', $areas))
+            ->assertRedirect();
+
+        // El encabezado de Otros costos y su detalle del departamento desaparecen.
+        $this->assertDatabaseMissing('distribuciones', ['id' => $areas->id]);
+        $this->assertSame(0, BolsaMonto::where('un_codigo', 'MANT-UN')->count());
+        // El detalle de instalaciones queda intacto (otro departamento).
+        $this->assertSame(1, BolsaMonto::where('un_codigo', 'INST-UN')->count());
     }
 
     #[Test]
