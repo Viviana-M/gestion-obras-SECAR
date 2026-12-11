@@ -108,18 +108,23 @@
                     </div>
                     @endif
                     @if(count($f['historial']) > 1)
+                    @php
+                        $eventoLabel = ['guardado' => 'Guardado', 'enviado' => 'Enviado', 'reenviado' => 'Reenviado'];
+                    @endphp
                     <details>
-                        <summary style="cursor:pointer;font-size:12px;color:#4338CA;font-weight:600">Ver historial de borradores ({{ count($f['historial']) }} versiones)</summary>
+                        <summary style="cursor:pointer;font-size:12px;color:#4338CA;font-weight:600">Ver historial de guardados ({{ count($f['historial']) }})</summary>
                         <div style="margin-top:6px;display:flex;flex-direction:column;gap:4px">
-                            @foreach($f['historial'] as $h)
-                            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:11.5px;padding:5px 8px;border:1px solid #E5E7EB;border-radius:6px;background:{{ $h['reemplazada'] ? '#fff' : '#F0FDF4' }}">
-                                <b style="color:#1B3F6E">v{{ $h['version'] }}</b>
+                            @foreach($f['historial'] as $i => $h)
+                            @php $esEnvio = in_array($h['evento'], ['enviado', 'reenviado'], true); @endphp
+                            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:11.5px;padding:5px 8px;border:1px solid #E5E7EB;border-radius:6px;background:{{ $i === 0 ? '#F0FDF4' : '#fff' }}">
+                                <span style="font-size:10px;font-weight:600;padding:2px 8px;border-radius:8px;{{ $esEnvio ? 'background:#EFF6FF;color:#1B3F6E' : 'background:#F3F4F6;color:#6B7280' }}">{{ $eventoLabel[$h['evento']] ?? ucfirst($h['evento']) }}</span>
                                 <span style="color:#6B7280">{{ $h['usuario'] }}</span>
                                 <span style="color:#9CA3AF">{{ $h['guardado_at']?->format('d/m/Y H:i') }}</span>
-                                <span style="color:#374151">{{ $h['obras'] }} obra(s)</span>
+                                @if($h['obras'] !== null)<span style="color:#374151">{{ $h['obras'] }} obra(s)</span>@endif
                                 <b style="color:#15803D">{{ $fmt($h['total']) }}</b>
-                                <span style="font-size:10px;padding:2px 8px;border-radius:8px;{{ $h['reemplazada'] ? 'background:#F3F4F6;color:#6B7280' : 'background:#DCFCE7;color:#15803D;font-weight:600' }}">{{ $h['reemplazada'] ? 'Reemplazada' : 'Vigente' }}</span>
-                                <a href="{{ route('operativo.distribucion.trazabilidad', $h['id']) }}" style="margin-left:auto;font-size:11px;padding:4px 10px;border:1px solid #6366F1;color:#4338CA;border-radius:6px;text-decoration:none">Ver</a>
+                                @if($h['mc_pct'] !== null)<span style="color:#6B7280">MC {{ number_format((float) $h['mc_pct'], 1, ',', '.') }}%</span>@endif
+                                @if($i === 0)<span style="font-size:10px;padding:2px 8px;border-radius:8px;background:#DCFCE7;color:#15803D;font-weight:600">Último</span>@endif
+                                <a href="{{ route('operativo.distribucion.version', $h['id']) }}" target="_blank" style="margin-left:auto;font-size:11px;padding:4px 10px;border:1px solid #6366F1;color:#4338CA;border-radius:6px;text-decoration:none">Ver</a>
                             </div>
                             @endforeach
                         </div>
