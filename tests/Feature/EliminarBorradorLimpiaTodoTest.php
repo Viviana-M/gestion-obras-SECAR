@@ -148,6 +148,65 @@ class EliminarBorradorLimpiaTodoTest extends TestCase
     }
 
     #[Test]
+    public function eliminar_otros_costos_sin_borrador_de_obras_limpia_la_mano_de_obra_colgada(): void
+    {
+        UnBolsa::create(['codigo' => 'MANT-UN', 'nombre' => 'Mant', 'departamento' => 'mantenimiento', 'activo' => true]);
+
+        // Solo existe el borrador de Otros costos (no hay borrador de obras), pero quedó MO "colgada" del período.
+        $areas = Distribucion::create([
+            'mes' => 11, 'anio' => 2026, 'departamento' => 'mantenimiento', 'tipo' => 'areas',
+            'version' => 1, 'estado' => 'borrador', 'reemplazada' => false,
+        ]);
+        BolsaMonto::create(['mes' => 11, 'anio' => 2026, 'un_codigo' => 'MANT-UN', 'cuenta_14' => '14200105',
+            'tercero' => '1', 'documento' => 'D1', 'monto_distribuir' => 38650322]);
+        ManoObraAsignacion::create([
+            'bolsa_un' => 'MANT-UN', 'cuenta_14' => '14200105', 'persona' => '123',
+            'tercero' => '123', 'tercero_doc' => '123', 'tercero_nombre' => 'Fulano',
+            'obra_destino' => 'C-1', 'monto' => 10315620, 'mes' => 11, 'anio' => 2026, 'origen' => 'manual',
+        ]);
+
+        $this->actingAs($this->operador())
+            ->delete(route('operativo.distribucion.eliminar', $areas))
+            ->assertRedirect();
+
+        $this->assertDatabaseMissing('distribuciones', ['id' => $areas->id]);
+        $this->assertSame(0, BolsaMonto::where('un_codigo', 'MANT-UN')->count());
+        // La mano de obra colgada del período también se limpia (antes quedaba sin forma de borrarla).
+        $this->assertSame(0, ManoObraAsignacion::where('bolsa_un', 'MANT-UN')->count());
+    }
+
+    #[Test]
+    public function eliminar_otros_costos_conserva_la_mano_de_obra_si_hay_un_borrador_de_obras_vivo(): void
+    {
+        UnBolsa::create(['codigo' => 'MANT-UN', 'nombre' => 'Mant', 'departamento' => 'mantenimiento', 'activo' => true]);
+
+        // Hay un borrador de OBRAS vivo: la MO le pertenece y no debe borrarse al eliminar los Otros costos.
+        Distribucion::create([
+            'mes' => 11, 'anio' => 2026, 'departamento' => 'mantenimiento', 'tipo' => 'obras',
+            'version' => 1, 'estado' => 'borrador', 'reemplazada' => false,
+        ]);
+        $areas = Distribucion::create([
+            'mes' => 11, 'anio' => 2026, 'departamento' => 'mantenimiento', 'tipo' => 'areas',
+            'version' => 1, 'estado' => 'borrador', 'reemplazada' => false,
+        ]);
+        BolsaMonto::create(['mes' => 11, 'anio' => 2026, 'un_codigo' => 'MANT-UN', 'cuenta_14' => '14200105',
+            'tercero' => '1', 'documento' => 'D1', 'monto_distribuir' => 38650322]);
+        ManoObraAsignacion::create([
+            'bolsa_un' => 'MANT-UN', 'cuenta_14' => '14200105', 'persona' => '123',
+            'tercero' => '123', 'tercero_doc' => '123', 'tercero_nombre' => 'Fulano',
+            'obra_destino' => 'C-1', 'monto' => 10315620, 'mes' => 11, 'anio' => 2026, 'origen' => 'manual',
+        ]);
+
+        $this->actingAs($this->operador())
+            ->delete(route('operativo.distribucion.eliminar', $areas))
+            ->assertRedirect();
+
+        // Los montos de otros costos se borran, pero la MO se conserva (es del borrador de obras vivo).
+        $this->assertSame(0, BolsaMonto::where('un_codigo', 'MANT-UN')->count());
+        $this->assertSame(1, ManoObraAsignacion::where('bolsa_un', 'MANT-UN')->count());
+    }
+
+    #[Test]
     public function no_se_pueden_eliminar_los_otros_costos_si_el_plano_de_obras_ya_fue_enviado(): void
     {
         UnBolsa::create(['codigo' => 'MANT-UN', 'nombre' => 'Mant', 'departamento' => 'mantenimiento', 'activo' => true]);
