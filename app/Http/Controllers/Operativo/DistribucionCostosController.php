@@ -2414,6 +2414,17 @@ class DistribucionCostosController extends Controller
         // Asignaciones de bolsa (los "otros costos") de ESTE borrador: antes quedaban huérfanas.
         BolsaAsignacion::where('distribucion_id', $distribucion->id)->delete();
 
+        // "Otros costos" (tipo areas): el encabezado es esta distribución, pero el detalle —los montos a
+        // distribuir— vive en BolsaMonto por mes/año/UN del departamento (no lleva distribucion_id). Al
+        // eliminar el borrador de Otros costos hay que borrar también ese detalle, o la tabla seguiría
+        // mostrando el total ("Otros costos $X · N cta(s)").
+        if ($tipo === 'areas' && in_array($dep, ['mantenimiento', 'instalaciones'], true)) {
+            $unsDep = UnBolsa::where('departamento', $dep)->pluck('codigo')->all();
+            if (! empty($unsDep)) {
+                BolsaMonto::whereIn('un_codigo', $unsDep)->where('mes', $mes)->where('anio', $anio)->delete();
+            }
+        }
+
         $distribucion->delete();
 
         // Notas, mano de obra y estados de obra NO llevan distribucion_id: son del período+departamento
