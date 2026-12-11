@@ -2402,6 +2402,16 @@ class DistribucionCostosController extends Controller
     $dep  = (string) $distribucion->departamento;
     $tipo = (string) $distribucion->tipo;
 
+    // Los "Otros costos" (tipo areas) quedan siempre como 'borrador', pero alimentan el plano de obras.
+    // Si el plano de obras de ESE mes/área ya fue ENVIADO a contabilidad, no se tocan: borrar sus montos
+    // alteraría la base de lo enviado. Solo se pueden eliminar mientras el mes/área no esté enviado.
+    if ($tipo === 'areas'
+        && Distribucion::where('mes', $mes)->where('anio', $anio)
+            ->where('departamento', $dep)->where('tipo', 'obras')
+            ->where('estado', 'enviado')->exists()) {
+        return back()->with('error', 'No puedes eliminar los Otros costos: el plano de '.$mes.'/'.$anio.' ('.$dep.') ya fue enviado a contabilidad.');
+    }
+
     DB::transaction(function () use ($distribucion, $mes, $anio, $dep, $tipo) {
         // Obras que ESTE borrador trabajó (para revertir sus parciales): se captura ANTES de borrar.
         $obrasDist = AplicacionCosto::where('distribucion_id', $distribucion->id)
