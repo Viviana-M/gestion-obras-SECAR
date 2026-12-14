@@ -390,10 +390,10 @@
                 <div data-prov-id="{{ $pr['id'] }}" data-cod="{{ $cod }}" data-monto="{{ round($pr['monto']) }}" style="display:flex;align-items:center;justify-content:space-between;font-size:11px;padding:5px 8px;background:#FFFBEB;border:1px solid #FDE68A;border-radius:6px;margin-top:4px">
                     <span>🧾 <span style="font-family:monospace">{{ $pr['cuenta_14'] }}</span> → <span style="font-family:monospace">{{ $pr['cuenta_26'] }}</span>{{ $pr['descripcion'] ? ' · '.Str::limit($pr['descripcion'], 28) : '' }}
                         <span style="color:#9CA3AF">· activa desde {{ $pr['desde'] }}</span>
-                        @if(!empty($pr['enviada']))
-                            <span title="Ya entró en un plano enviado a contabilidad: solo se puede reversar." style="font-size:9px;padding:1px 6px;border-radius:6px;background:#E0E7FF;color:#3730A3;margin-left:4px">enviada a contabilidad</span>
+                        @if(!empty($pr['nueva']))
+                            <span title="Registrada este mes: se carga al plano y suma al costo del mes." style="font-size:9px;padding:1px 6px;border-radius:6px;background:#DCFCE7;color:#15803D;margin-left:4px">del mes · suma al costo</span>
                         @else
-                            <span title="Registrada este mes y aún no enviada a contabilidad: se puede eliminar sin generar reverso." style="font-size:9px;padding:1px 6px;border-radius:6px;background:#DCFCE7;color:#15803D;margin-left:4px">del mes · no enviada</span>
+                            <span title="Viene de un mes anterior: ya se cargó en su mes. Aquí solo se muestra (informativa) y NO suma al costo. Reversarla mueve las cuentas (26 → 61) en este mes." style="font-size:9px;padding:1px 6px;border-radius:6px;background:#FEF3C7;color:#92400E;margin-left:4px">de mes anterior · informativa (no suma)</span>
                         @endif
                     </span>
                     <span style="display:flex;align-items:center;gap:10px"><b>{{ $fmt($pr['monto']) }}</b>
