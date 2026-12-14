@@ -212,10 +212,11 @@ class DistribucionCostosController extends Controller
             if ($cont((string) $cod)) $mo += (float) $m;
         }
 
-        $prov = (float) $this->provisionesActivas($mes, $anio)
+        // Solo las provisiones DEL MES (nuevas suman, reverso del mes resta); las arrastradas no recuentan.
+        $prov = (float) $this->provisionesDelMes($mes, $anio)
             ->filter(fn ($p) => \App\Models\User::departamentoDeCodigo((string) $p->codigo_proyecto) === $dep
                 && $cont((string) $p->codigo_proyecto))
-            ->sum('monto');
+            ->sum('monto_neto');
 
         return [
             'aplicado' => round($aplicado, 2), 'mo' => round($mo, 2), 'provision' => round($prov, 2),
@@ -633,8 +634,11 @@ class DistribucionCostosController extends Controller
             );
         }
 
-        // Provisiones ACTIVAS al período (se arrastran cada mes hasta reversarlas).
+        // Provisiones ACTIVAS al período (se arrastran cada mes hasta reversarlas): se MUESTRAN todas
+        // (informativas, para poder reversarlas). El COSTO del mes, en cambio, solo cuenta las DEL MES.
         $provisionesPorObra = $this->provisionesActivas($mes, $anio)->groupBy('codigo_proyecto');
+        // Provisión NETA que SÍ suma al costo de este mes por obra (nuevas +, reverso del mes −).
+        $provNetoPorObra = $this->provisionDelMesPorObra($mes, $anio);
         // Períodos con plano ENVIADO a contabilidad: una provisión de un período ya enviado solo se
         // puede REVERSAR; si su período aún no se ha enviado es "del mes · no enviada" y se ELIMINA.
         $periodosEnviados = \App\Models\Distribucion::where('estado', 'enviado')
@@ -715,7 +719,9 @@ class DistribucionCostosController extends Controller
             $sumA = 0;
             foreach ($o['cat'] as $c) foreach ($c['subs'] as $s) $sumA += $s['aplicar'];
             $o['sum_aplicar'] = $sumA;
-            $o['sum_prov']    = array_sum(array_column($o['provisiones'], 'monto'));
+            // Al COSTO del mes solo suma la provisión DEL MES (nuevas +, reverso del mes −). Las arrastradas
+            // de meses anteriores se muestran igual (informativas) pero NO suman: ya se cargaron en su mes.
+            $o['sum_prov']    = round((float) ($provNetoPorObra[$cod] ?? 0), 2);
 
             // Asignaciones de bolsa guardadas para esta obra: cuentan como costo del mes.
             // Se arrastra el detalle (cuentas 14 y períodos) para mostrar trazabilidad.
@@ -2918,10 +2924,11 @@ private function resetPeriodoDepartamento(int $mes, int $anio, string $dep, arra
      */
     private function provisionDistribuidaPorDepartamento(int $mes, int $anio, ?string $departamento): float
     {
-        return (float) $this->provisionesActivas($mes, $anio)
+        // Solo DEL MES (nuevas suman, reverso del mes resta); las arrastradas de meses previos no recuentan.
+        return (float) $this->provisionesDelMes($mes, $anio)
             ->filter(fn ($p) => $departamento === null
                 || User::departamentoDeCodigo((string) $p->codigo_proyecto) === $departamento)
-            ->sum('monto');
+            ->sum('monto_neto');
     }
 
     private function construirResumen(int $mes, int $anio, string $departamento, array $aplicar = [], array $asignBolsa = []): array
@@ -3116,14 +3123,16 @@ private function resetPeriodoDepartamento(int $mes, int $anio, string $dep, arra
             }
         }
 
-        // 5) Provisiones del mes (14→26): costo "sin aplicar" pero parte del total distribuido de la OT.
-        foreach ($this->provisionesActivas($mes, $anio) as $p) {
+        // 5) Provisiones DEL MES (14→26): costo "sin aplicar" pero parte del total distribuido de la OT.
+        //    Solo las registradas ESTE mes suman; el reverso de ESTE mes resta; las arrastradas de meses
+        //    anteriores NO recuentan (ya se cargaron en su mes; aquí solo se muestran, informativas).
+        foreach ($this->provisionesDelMes($mes, $anio) as $p) {
             $cod = (string) $p->codigo_proyecto;
             if (!$esDelDepto($cod)) continue;
             if (!$contabiliza($cod)) continue; // abiertas no cuentan
             $tk = $this->tipoObra($cod);
             if (!isset($tabla[$tk])) continue;
-            $monto = (float) $p->monto;
+            $monto = (float) $p->monto_neto; // signo: + nueva, − reverso del mes
             if ($monto == 0) continue;
             $tabla[$tk]['cat'][$CAT_DIST] += $monto;
             $tabla[$tk]['detalle'][$CAT_DIST][] = [
@@ -3131,7 +3140,7 @@ private function resetPeriodoDepartamento(int $mes, int $anio, string $dep, arra
                 'cuenta_14' => (string) $p->cuenta_14,
                 'cuenta_61' => (string) $p->cuenta_26,
                 'monto'     => $monto,
-                'origen'    => 'provision',
+                'origen'    => $monto < 0 ? 'provision_reverso' : 'provision',
             ];
         }
 
@@ -3260,10 +3269,11 @@ private function resetPeriodoDepartamento(int $mes, int $anio, string $dep, arra
             $costo[$dep]   = round((float) $r['todo']['costo_total'], 2);
 
             // Provisión y MO del depto (mismas fuentes que construirResumen), para el desglose.
-            $provSaved = (float) $this->provisionesActivas($mes, $anio)
+            // Solo provisiones DEL MES (nuevas suman, reverso del mes resta); las arrastradas no recuentan.
+            $provSaved = (float) $this->provisionesDelMes($mes, $anio)
                 ->filter(fn ($p) => $this->empiezaPorAlguno((string) $p->codigo_proyecto, $prefijos)
                     && $contabiliza((string) $p->codigo_proyecto))
-                ->sum('monto');
+                ->sum('monto_neto');
             $moSaved = 0.0;
             foreach ($this->manoObraDistribuidaPorObra($mes, $anio, $dep) as $cod => $m) {
                 if ($this->empiezaPorAlguno((string) $cod, $prefijos) && $contabiliza((string) $cod)) $moSaved += (float) $m;
@@ -3416,9 +3426,11 @@ private function resetPeriodoDepartamento(int $mes, int $anio, string $dep, arra
         // Provisión (14→26) y mano de obra distribuida por obra, del mismo período/departamento.
         // Misma definición que la tarjeta y el resumen → el "TOTAL distribuido" cuadra entre los tres.
         $esDep = fn ($cod) => \App\Models\User::departamentoDeCodigo((string) $cod) === $dep;
-        $provPorObra = $this->provisionesActivas($mes, $anio)
-            ->groupBy('codigo_proyecto')->map(fn ($g) => (float) $g->sum('monto'))
-            ->filter(fn ($v, $cod) => $esDep($cod))->all();
+        // Solo provisiones DEL MES (nuevas suman, reverso del mes resta); las arrastradas no recuentan.
+        $provPorObra = array_filter(
+            $this->provisionDelMesPorObra($mes, $anio),
+            fn ($v, $cod) => $esDep($cod), ARRAY_FILTER_USE_BOTH
+        );
         $moPorObra = array_filter(
             $this->manoObraDistribuidaPorObra($mes, $anio, $dep),
             fn ($v, $cod) => $esDep($cod), ARRAY_FILTER_USE_BOTH
@@ -3999,10 +4011,53 @@ private function resetPeriodoDepartamento(int $mes, int $anio, string $dep, arra
         $this->svc->calcularMargenes($o);
     }
 
-    /** Provisiones activas del período (memoizado por request): el resumen y el panel la piden varias veces. */
+    /** Provisiones activas del período (memoizado por request): el resumen y el panel la piden varias veces.
+     *  Son TODAS las vigentes (del mes + arrastradas de meses anteriores) — se usa SOLO para MOSTRARLAS
+     *  (informativas, para poder reversarlas), nunca para sumar al costo. Para el costo del mes ver
+     *  provisionesDelMes(). */
     private function provisionesActivas(int $mes, int $anio)
     {
         return $this->memo['provActivas|'.$mes.'|'.$anio] ??= \App\Models\Provision::activasEn($mes, $anio)->get();
+    }
+
+    /**
+     * Provisiones que AFECTAN EL COSTO de este mes (mismo criterio que el plano contable):
+     *   - Registrada ESTE mes       → suma  (+monto): es un costo nuevo del mes (DB 61 / CR 26).
+     *   - Reversada ESTE mes        → resta (−monto): el reverso baja el costo (DB 26 / CR 61).
+     *   - Arrastrada de meses previos → NO cuenta (0): ya se cargó en su mes; aquí es solo informativa.
+     * Cada provisión devuelta trae `monto_neto` con el signo correcto. Memoizado por request.
+     */
+    private function provisionesDelMes(int $mes, int $anio)
+    {
+        return $this->memo['provDelMes|'.$mes.'|'.$anio] ??= \App\Models\Provision::query()
+            ->where(function ($q) use ($mes, $anio) {
+                $q->where(fn ($x) => $x->where('mes', $mes)->where('anio', $anio))
+                  ->orWhere(fn ($x) => $x->where('estado', 'reversada')
+                        ->where('reversada_mes', $mes)->where('reversada_anio', $anio));
+            })
+            ->get()
+            ->map(function ($p) use ($mes, $anio) {
+                $neto = 0.0;
+                if ((int) $p->mes === $mes && (int) $p->anio === $anio) $neto += (float) $p->monto;          // nueva
+                if ($p->estado === 'reversada' && (int) $p->reversada_mes === $mes && (int) $p->reversada_anio === $anio) {
+                    $neto -= (float) $p->monto;                                                              // reverso del mes
+                }
+                $p->monto_neto = $neto;
+                return $p;
+            })
+            ->filter(fn ($p) => abs((float) $p->monto_neto) > 0.005)
+            ->values();
+    }
+
+    /** Provisión NETA del mes por obra [codigo_proyecto => neto] (del mes suma, reverso del mes resta). */
+    private function provisionDelMesPorObra(int $mes, int $anio): array
+    {
+        $out = [];
+        foreach ($this->provisionesDelMes($mes, $anio) as $p) {
+            $cod = (string) $p->codigo_proyecto;
+            $out[$cod] = ($out[$cod] ?? 0.0) + (float) $p->monto_neto;
+        }
+        return $out;
     }
 
     private function sumaMes(string $cm, int $anio, int $mes)
