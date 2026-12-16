@@ -705,6 +705,21 @@
     $obrasSinIngreso = array_filter($obras, fn($o) => !empty($o['sin_ingreso']));
 @endphp
 
+{{-- Aviso: proyectos que estaban CERRADOS y se reabrieron como parciales por volver a facturar este mes. --}}
+@if(!empty($reabiertas))
+<div style="margin:8px 0 12px;background:#FEF2F2;border:1px solid #FECACA;border-left:4px solid #DC2626;border-radius:10px;padding:10px 14px">
+    <div style="font-size:13px;font-weight:700;color:#B91C1C;display:flex;align-items:center;gap:6px">
+        ⚠ {{ count($reabiertas) }} proyecto(s) estaban cerrados y se reabrieron como <b>Parcial</b> porque volvieron a facturar este mes
+    </div>
+    <div style="font-size:11.5px;color:#7F1D1D;margin-top:4px">
+        Revísalos y distribúyeles el costo del mes. Si al terminar vuelven a quedar cerrados, márcalos <b>Cerrada</b> de nuevo.
+        @foreach($reabiertas as $r)
+            <a href="#card-{{ $r['codigo'] }}" style="display:inline-block;margin:3px 4px 0 0;padding:2px 8px;border-radius:8px;background:#fff;border:1px solid #FCA5A5;color:#B91C1C;text-decoration:none;font-weight:600">{{ $r['codigo'] }}</a>
+        @endforeach
+    </div>
+</div>
+@endif
+
 {{-- ══════════ GRUPO: CON INGRESO (expandido) ══════════ --}}
 <div class="grupo-obras" data-grupo="con">
     <div id="grupo-head-con" style="display:flex;align-items:center;gap:8px;cursor:pointer;user-select:none;padding:6px 2px;margin-bottom:4px">

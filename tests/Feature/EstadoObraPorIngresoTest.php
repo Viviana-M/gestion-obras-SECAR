@@ -119,14 +119,15 @@ class EstadoObraPorIngresoTest extends TestCase
     }
 
     #[Test]
-    public function una_obra_cerrada_en_mes_anterior_no_aparece(): void
+    public function una_obra_cerrada_en_mes_anterior_sin_facturacion_no_aparece(): void
     {
-        // Cerrada en un mes ANTERIOR (fecha_cierre en junio): aunque tenga ingreso este mes, NO aparece.
+        // Cerrada en un mes ANTERIOR (fecha_cierre en junio) y SIN facturación este mes: NO aparece.
+        // (Si volviera a facturar este mes se reabriría como parcial; ver las pruebas de reapertura.)
         ProyectoCerrado::create([
             'codigo_proyecto' => 'MOB07005', 'tipo_cierre' => 'total',
             'fecha_cierre' => '2026-06-30', 'user_id' => User::factory()->create()->id,
         ]);
-        $this->rf('MOB07005', 'Ingreso', 5000, 7, 2026, '41350100');     // ingreso este mes, igual NO aparece
+        $this->rf('MOB07005', 'Ingreso', 5000, 6, 2026, '41350100');     // facturó en JUNIO, no este mes
         $this->rf('MOB07001', 'Costos por aplicar', -100, 6, 2026, '14200105'); // ancla
 
         $resp = $this->actingAs($this->operador())

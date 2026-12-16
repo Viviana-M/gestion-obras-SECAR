@@ -739,17 +739,35 @@ class DistribucionCostosController extends Controller
             $o['inventario_obra']    = $saldoInv14 < 0 ? abs($saldoInv14) : 0;
             $o['inventario_almacen'] = 0; // en actualización: pendiente módulo de almacén
 
-            // Un cierre contable (registro en proyectos_cerrados) manda sobre todo: la obra queda
-            // Cerrada y NO se reabre aunque tenga un residuo de saldo o un ObraEstado distinto. Sin
-            // cierre contable, el estado se resuelve por estado manual → ingreso del mes → ficha.
+            // ¿Obra CERRADA (contable o manual) de un mes ANTERIOR que vuelve a facturar ESTE mes?
+            // Pedido del cliente: un proyecto cerrado que vuelve a facturar se REABRE y se muestra como
+            // parcial (con alerta). Solo si su cierre NO es de este mismo mes (no se pelea con un cierre
+            // recién hecho este mes).
+            $reabrePorFactura = $this->reabiertaPorFacturacion((float) $o['ingreso_mes'], $cerradaEsteMes($cod));
+
+            // Un cierre contable (registro en proyectos_cerrados) manda sobre todo: la obra queda Cerrada,
+            // SALVO que vuelva a facturar este mes (entonces se reabre como parcial). Sin cierre contable,
+            // el estado se resuelve por estado manual → ingreso del mes → ficha.
             if (isset($cerradas[$cod])) {
-                $o['estado'] = 'cerrada';
+                if ($reabrePorFactura) {
+                    $o['estado']    = 'parcial';
+                    $o['reabierta'] = true;   // estaba cerrada contablemente y volvió a facturar
+                } else {
+                    $o['estado'] = 'cerrada';
+                }
             } else {
                 if (isset($estadoManual[$cod])) {
                     // Estado fijado a mano / guardado en el borrador (abierta/parcial/cerrada): MANDA.
                     // Antes el default por ingreso lo pisaba y, al reabrir el borrador, una obra puesta
-                    // en "Parcial" volvía a "Abierta". El estado guardado se respeta tal cual.
-                    $o['estado'] = $estadoManual[$cod];
+                    // en "Parcial" volvía a "Abierta". El estado guardado se respeta tal cual. EXCEPCIÓN:
+                    // una cerrada de un mes anterior que vuelve a facturar se reabre como parcial (alerta).
+                    $em = (string) $estadoManual[$cod];
+                    if (in_array($em, ['cerrada', 'cerrada_total'], true) && $reabrePorFactura) {
+                        $o['estado']    = 'parcial';
+                        $o['reabierta'] = true;
+                    } else {
+                        $o['estado'] = $em;
+                    }
                 } elseif ($o['estado'] !== 'cerrada') {
                     // Sin estado guardado: default por ingreso del mes (parcial si facturó, abierta si no).
                     $o['estado'] = abs((float) $o['ingreso_mes']) >= 0.5 ? 'parcial' : 'abierta';
@@ -1038,8 +1056,16 @@ class DistribucionCostosController extends Controller
         // con el MISMO cálculo de "Ver resumen". El front recalcula el depto filtrado en vivo.
         $estadoCierre = $this->estadoCierreMes($mes, $anio);
 
+        // Obras que estaban CERRADAS y se reabrieron como parciales por volver a facturar este mes
+        // (para el aviso superior). Solo las que de verdad se muestran (ya filtradas por departamento).
+        $reabiertas = array_values(array_map(
+            fn ($o) => ['codigo' => $o['codigo'], 'nombre' => $o['nombre'] ?? ''],
+            array_filter($obras, fn ($o) => ! empty($o['reabierta']))
+        ));
+
         return view('operativo.distribucion', [
             'obras'        => $obras,
+            'reabiertas'   => $reabiertas,
             'bolsas'       => $bolsas,
             'ingresoPorDepto'      => $estadoCierre['ingreso'],
             'costoGuardadoPorDepto'=> $estadoCierre['costo'],
@@ -3486,6 +3512,16 @@ private function resetPeriodoDepartamento(int $mes, int $anio, string $dep, arra
         $fichas    = FichaProyecto::whereIn('codigo_proyecto', $codigos)->get()->keyBy('codigo_proyecto');
         $nombreMov = RegistroFinanciero::whereIn('codigo_proyecto', $codigos)->pluck('nombre_proyecto', 'codigo_proyecto');
         $estados   = ObraEstado::whereIn('codigo_proyecto', $codigos)->pluck('estado', 'codigo_proyecto');
+        // Fecha de cierre (contable + manual) para reabrir SOLO cierres de meses anteriores que vuelven a
+        // facturar (misma regla que la pantalla de distribución).
+        $fechaCierreR = ProyectoCerrado::whereNotNull('fecha_cierre')->pluck('fecha_cierre', 'codigo_proyecto')
+            ->merge(ObraEstado::whereNotNull('fecha_cierre')->pluck('fecha_cierre', 'codigo_proyecto'));
+        $cerradaEsteMesR = function ($cod) use ($fechaCierreR, $mes, $anio): bool {
+            $f = $fechaCierreR[$cod] ?? null;
+            if (! $f) return false;
+            $c = \Illuminate\Support\Carbon::parse($f);
+            return (int) $c->year === (int) $anio && (int) $c->month === (int) $mes;
+        };
         // Notas del coordinador por obra. Si se reciben notas CONGELADAS (snapshot tomado al enviar), se
         // usan ESAS — así el informe no cambia aunque después se editen las observaciones. Si no (envío
         // previo al congelado, o reporte en vivo), se leen las observaciones_obra actuales del período.
@@ -3531,9 +3567,12 @@ private function resetPeriodoDepartamento(int $mes, int $anio, string $dep, arra
 
             // La lista ya está filtrada a contabilizables (cerradas/parciales): lo que no es cerrada,
             // es parcial. El estado efectivo: cierre contable o ObraEstado cerrada → cerrada; el resto parcial.
+            // EXCEPCIÓN (pedido del cliente): una cerrada de un mes anterior que vuelve a facturar este mes
+            // se REABRE y se muestra como parcial (misma regla que la pantalla de distribución).
             $em = (string) ($estados[$cod] ?? '');
-            $estado = (isset($cerradasPC[$cod]) || in_array($em, ['cerrada', 'cerrada_total'], true))
-                ? 'cerrada' : 'parcial';
+            $esCerrada = isset($cerradasPC[$cod]) || in_array($em, ['cerrada', 'cerrada_total'], true);
+            $reabierta = $esCerrada && abs($ing) >= 0.5 && ! $cerradaEsteMesR($cod);
+            $estado = ($esCerrada && ! $reabierta) ? 'cerrada' : 'parcial';
 
             $nivel = \App\Services\DistribucionService::nivelMargen($mcPct, \App\Models\User::departamentoDeCodigo($cod));
 
@@ -3542,6 +3581,7 @@ private function resetPeriodoDepartamento(int $mes, int $anio, string $dep, arra
                 'nombre'     => $fichas[$cod]->nombre_obra ?? $nombreMov[$cod] ?? '',
                 'cliente'    => $fichas[$cod]->cliente ?? '',
                 'estado'     => $estado,
+                'reabierta'  => $reabierta, // estaba cerrada y volvió a facturar → se muestra parcial
                 'ingreso'    => $ing,
                 'inventario' => $a['propio'],
                 'otros'      => $a['bolsa'],
@@ -4047,6 +4087,17 @@ private function resetPeriodoDepartamento(int $mes, int $anio, string $dep, arra
             })
             ->filter(fn ($p) => abs((float) $p->monto_neto) > 0.005)
             ->values();
+    }
+
+    /**
+     * ¿Una obra CERRADA (contable o manual) se REABRE como parcial por volver a facturar este mes?
+     * Pedido del cliente: un proyecto cerrado que presenta facturación se reabre y se muestra parcial.
+     * Condición: facturó este mes Y su cierre es de un mes ANTERIOR (no se reabre un cierre recién hecho
+     * este mismo mes). No cambia ningún dato guardado: es solo el estado que se MUESTRA en la distribución.
+     */
+    private function reabiertaPorFacturacion(float $ingresoMesObra, bool $cerradaEsteMes): bool
+    {
+        return abs($ingresoMesObra) >= 0.5 && ! $cerradaEsteMes;
     }
 
     /** Provisión NETA del mes por obra [codigo_proyecto => neto] (del mes suma, reverso del mes resta). */
