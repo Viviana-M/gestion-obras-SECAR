@@ -201,6 +201,28 @@ class User extends Authenticatable
         return $this->puedeVerModulo('dep_mantenimiento') || $this->puedeVerModulo('dep_instalaciones');
     }
 
+    /**
+     * Nombres de departamento que este usuario puede VER/gestionar en las distribuciones, o null si
+     * puede ver TODOS (admin, o perfiles sin restricción de departamento como contabilidad/gerencia).
+     * Un usuario restringido a un departamento (p. ej. "Dir instalaciones") solo ve el suyo.
+     */
+    public function departamentosVisibles(): ?array
+    {
+        if (! $this->tieneFiltroDepartamento()) return null; // admin / sin restricción → ve todos
+        $out = [];
+        if ($this->puedeVerModulo('dep_mantenimiento')) $out[] = 'mantenimiento';
+        if ($this->puedeVerModulo('dep_instalaciones'))  $out[] = 'instalaciones';
+        return $out;
+    }
+
+    /** ¿Este usuario puede ver/gestionar el departamento dado? (admin/sin restricción: siempre sí.) */
+    public function puedeVerDepartamento(?string $departamento): bool
+    {
+        $vis = $this->departamentosVisibles();
+        if ($vis === null) return true;                 // ve todos
+        return $departamento !== null && in_array($departamento, $vis, true);
+    }
+
     public function sendPasswordResetNotification($token): void
     {
         $url = route('password.reset', [
