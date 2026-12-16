@@ -27,6 +27,9 @@
                 @if($o['sin_ingreso'] ?? false)
                     <span onclick="event.stopPropagation()" title="Sin ingreso este mes: recibe costo desde Otros costos de su unidad de negocio." style="font-size:10px;font-weight:600;padding:2px 8px;border-radius:10px;background:#F3F4F6;color:#6B7280">Sin ingreso</span>
                 @endif
+                @if($o['reabierta'] ?? false)
+                    <span onclick="event.stopPropagation()" title="Este proyecto estaba CERRADO y volvió a facturar este mes: se reabrió y quedó en Parcial. Revisa su distribución; si corresponde, vuelve a marcarlo Cerrada al terminar." style="font-size:10px;font-weight:700;padding:2px 8px;border-radius:10px;background:#FEE2E2;color:#B91C1C">⚠ Reabierta (estaba cerrada)</span>
+                @endif
             </div>
         </div>
 

@@ -193,16 +193,17 @@ class DistribucionUniversoTest extends TestCase
     }
 
     #[Test]
-    public function una_cerrada_en_mes_anterior_no_aparece_aunque_tenga_movimiento(): void
+    public function una_cerrada_en_mes_anterior_sin_facturacion_no_aparece(): void
     {
-        // GM cerrada en un mes ANTERIOR (fecha_cierre en junio). Aunque tenga ingreso ESTE mes, NO debe
-        // aparecer: el criterio es la fecha de cierre, no el movimiento (se cerró en un mes anterior).
+        // GM cerrada en un mes ANTERIOR (fecha_cierre en junio) y SIN facturación este mes: NO debe
+        // aparecer. (Si volviera a facturar este mes, se reabriría como parcial — ver la prueba de
+        // reapertura; aquí no factura, así que sigue cerrada y oculta.)
         $op = $this->operador();
         ProyectoCerrado::create([
             'codigo_proyecto' => 'GM000060', 'tipo_cierre' => 'total',
             'fecha_cierre' => '2026-06-30', 'user_id' => $op->id,
         ]);
-        $this->rf('GM000060', 'Ingreso', 1_200_000, '41350100', 7, 2026); // con ingreso este mes, igual NO aparece
+        $this->rf('GM000060', 'Ingreso', 1_200_000, '41350100', 6, 2026); // facturó en JUNIO, no este mes
         $this->rf('C0001', 'Costos por aplicar', -100, '14200105');        // ancla para la lista
 
         $html = $this->actingAs($this->admin())
@@ -210,6 +211,28 @@ class DistribucionUniversoTest extends TestCase
             ->assertOk()->getContent();
 
         $this->assertStringNotContainsString('id="card-GM000060"', $html);
+    }
+
+    #[Test]
+    public function una_cerrada_en_mes_anterior_que_factura_este_mes_se_reabre_parcial(): void
+    {
+        // Pedido del cliente: una cerrada de un mes anterior que vuelve a facturar ESTE mes se reabre y
+        // se muestra como parcial (con alerta).
+        $op = $this->operador();
+        ProyectoCerrado::create([
+            'codigo_proyecto' => 'GM000060', 'tipo_cierre' => 'total',
+            'fecha_cierre' => '2026-06-30', 'user_id' => $op->id,
+        ]);
+        $this->rf('GM000060', 'Ingreso', 1_200_000, '41350100', 7, 2026); // factura ESTE mes → se reabre
+        $this->rf('C0001', 'Costos por aplicar', -100, '14200105');        // ancla para la lista
+
+        $resp = $this->actingAs($this->admin())
+            ->get('/operativo/distribucion?mes=7&anio=2026&nuevo=1')->assertOk();
+
+        $obras = $resp->viewData('obras');
+        $this->assertArrayHasKey('GM000060', $obras);
+        $this->assertSame('parcial', $obras['GM000060']['estado']);
+        $this->assertTrue($obras['GM000060']['reabierta'] ?? false);
     }
 
     #[Test]
