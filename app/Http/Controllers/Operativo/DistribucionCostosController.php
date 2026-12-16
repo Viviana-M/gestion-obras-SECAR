@@ -59,6 +59,13 @@ class DistribucionCostosController extends Controller
         // presentación: la trazabilidad (versiones, guardado_por, enviado_por, fechas) no se toca.
         $dists = Distribucion::orderByDesc('version')->orderByDesc('created_at')->get();
 
+        // Visibilidad por departamento: un usuario restringido (p. ej. "Dir instalaciones") solo ve y
+        // gestiona las distribuciones de SU departamento. Admin / contabilidad / gerencia ven todas.
+        $deptosVisibles = $request->user()?->departamentosVisibles();
+        if ($deptosVisibles !== null) {
+            $dists = $dists->filter(fn ($d) => in_array($d->departamento, $deptosVisibles, true))->values();
+        }
+
         $usuarios = User::pluck('name', 'id');
 
         $finales = DistribucionVersion::whereIn('evento', ['enviado', 'reenviado'])
@@ -363,6 +370,13 @@ class DistribucionCostosController extends Controller
     {
         $distId       = $request->get('dist');
         $distribucion = $distId ? Distribucion::find($distId) : null;
+
+        // Un usuario restringido a un departamento no puede abrir/editar un borrador de OTRO (ni por ?dist=).
+        // Se ignora el parámetro (arranca una base de su propio departamento) en vez de mostrar el ajeno.
+        if ($distribucion && ! $request->user()?->puedeVerDepartamento($distribucion->departamento)) {
+            $distribucion = null;
+            $distId = null;
+        }
 
         // Al entrar SIN ?dist (p. ej. desde el menú) se RETOMA el borrador abierto del período y
         // departamento del usuario, en vez de abrir una base nueva (que se veía "como se entregó").
@@ -1842,6 +1856,11 @@ class DistribucionCostosController extends Controller
             return $responderError('Este borrador ya fue enviado a contabilidad. Pídele a contabilidad que habilite la edición.');
         }
 
+        // Un usuario restringido a un departamento no puede guardar sobre un borrador de OTRO (ni por URL).
+        if ($distribucion && ! $request->user()->puedeVerDepartamento($distribucion->departamento)) {
+            return $responderError('No puedes editar distribuciones de otro departamento.');
+        }
+
         // ── Departamento del plano (se resuelve ANTES del merge/candado para poder reutilizar el
         //    borrador correcto) ──
         // - supervisor: su propio departamento
@@ -2432,6 +2451,11 @@ class DistribucionCostosController extends Controller
 {
     abort_unless(request()->user()->puedeEditarModulo('operacion'), 403,
         'No tienes permiso para editar en Operación.');
+
+    // Un usuario restringido a un departamento NO puede eliminar distribuciones de otro (ni por URL directa).
+    if (! request()->user()->puedeVerDepartamento($distribucion->departamento)) {
+        return back()->with('error', 'No puedes eliminar distribuciones de otro departamento.');
+    }
 
     if ($distribucion->estado === 'enviado') {
         return back()->with('error', 'No puedes eliminar un borrador ya enviado a contabilidad.');
