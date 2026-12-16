@@ -957,7 +957,12 @@ class DistribucionCostosController extends Controller
         foreach ($detalleUn as $un => $lineasUn) {
             $dep = $deptoDeUnB[$un] ?? null;
             if (! $dep) continue;
-            foreach ($lineasUn as $lnU) { $detalleBolsas[$dep][] = $lnU; }
+            foreach ($lineasUn as $lnU) {
+                // Nómina (cuenta de mano de obra): se distribuye por la bolsa de mano de obra, no como
+                // otros costos; no se muestra en este detalle de otros costos.
+                if (! empty($lnU['es_mo'])) continue;
+                $detalleBolsas[$dep][] = $lnU;
+            }
         }
 
         // Candidatos destino para reasignar ítems (búsqueda por código/nombre/cliente).
@@ -1481,6 +1486,9 @@ class DistribucionCostosController extends Controller
         foreach ($detalleUn as $lineas) {
             foreach ($lineas as $l) {
                 if (! $incluirCero && $l['cero']) continue;
+                // Nómina (cuenta de mano de obra): se distribuye por la bolsa de mano de obra, no como
+                // otros costos. No debe aparecer en este detalle/Excel de otros costos.
+                if (! empty($l['es_mo'])) continue;
                 $alerta = ! empty($l['alerta']);
                 if ($alerta && ! empty($l['reverso_solicitado'])) {
                     // Reverso solicitado: la contrapartida (14→14) viaja en la observación del plano.

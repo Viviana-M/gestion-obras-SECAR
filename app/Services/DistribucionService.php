@@ -864,6 +864,9 @@ class DistribucionService
                     'fecha'            => $t['fecha'],
                     'nombre_proyecto'  => $t['nombre_proyecto'],
                     'cuenta_14'        => $cuenta,
+                    // La cuenta es de MANO DE OBRA (nómina): se distribuye por la bolsa de mano de obra,
+                    // NO como "otros costos". Se marca para poder ocultarla del detalle/Excel de otros costos.
+                    'es_mo'            => isset($cuentasMo[$cuenta]),
                     'nombre'           => (string) $nombreCuenta,
                     'tercero_dcto'     => $t['tercero_dcto'],
                     'razon_social'     => $t['razon_social'] ?: $t['tercero_dcto'],
