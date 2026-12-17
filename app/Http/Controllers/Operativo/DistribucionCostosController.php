@@ -247,6 +247,252 @@ class DistribucionCostosController extends Controller
     }
 
     /**
+     * Consulta "Obras por corte": TODAS las obras del departamento a una fecha de corte (mes/año), con
+     * sus valores REALES distribuidos en ese corte (valor distribuido, otros costos, mano de obra,
+     * provisiones, total), el saldo pendiente de distribuir, el estado y el margen del mes ($ y %), con
+     * semáforo. A diferencia de la pantalla de distribución (que PRE-carga el pendiente como propuesta),
+     * aquí se muestra lo efectivamente distribuido en la versión vigente del corte.
+     */
+    public function consultaCorte(Request $request)
+    {
+        $u = $request->user();
+        [$mesDef, $anioDef] = $this->ultimoPeriodoConDatos();
+        $mes  = (int) $request->get('mes', $mesDef);
+        $anio = (int) $request->get('anio', $anioDef);
+
+        // Departamento: el del usuario restringido manda; admin/contabilidad elige (por defecto el primero
+        // que pueda ver). La consulta es SIEMPRE por un departamento (el Excel indica cuál).
+        $dep = $this->departamentoConsultaCorte($u, $request->get('departamento'));
+
+        $d = $this->consultaCorteData($mes, $anio, $dep);
+
+        return view('operativo.consulta-corte', [
+            'filas'        => $d['filas'],
+            'totales'      => $d['totales'],
+            'mes'          => $mes,
+            'anio'         => $anio,
+            'departamento' => $dep,
+            'tieneVigente' => $d['vigente'] !== null,
+            'depUsuario'   => $u?->departamentoUnico(),
+        ]);
+    }
+
+    public function consultaCorteExcel(Request $request)
+    {
+        $u = $request->user();
+        [$mesDef, $anioDef] = $this->ultimoPeriodoConDatos();
+        $mes  = (int) $request->get('mes', $mesDef);
+        $anio = (int) $request->get('anio', $anioDef);
+        $dep  = $this->departamentoConsultaCorte($u, $request->get('departamento'));
+
+        $d = $this->consultaCorteData($mes, $anio, $dep);
+
+        $meses = ['', 'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto',
+            'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+        $depLabel = DistribucionService::DEPARTAMENTOS[$dep] ?? ucfirst($dep);
+
+        $headers = ['OT', 'Nombre de la OT', 'Cliente', 'Valor distribuido', 'Otros costos',
+            'Mano de obra', 'Provisiones', 'Total distribuido', 'Saldo pendiente de distribuir',
+            'Estado', 'Margen del mes ($)', 'Margen del mes (%)'];
+
+        // Filas de datos (números crudos) + mapa de celdas a pintar con el semáforo (columna L = Margen %).
+        $filasX = [];
+        $pintar = [];
+        $filaExcel = 6; // fila 1-5 = título/subtítulo/extracción/blanco/encabezado; los datos arrancan en 6
+        foreach ($d['filas'] as $f) {
+            $filasX[] = [
+                $f['codigo'], $f['nombre'], $f['cliente'],
+                round($f['distribuido']), round($f['otros']), round($f['mo']), round($f['provision']),
+                round($f['total']), round($f['pendiente']),
+                $this->estadoLabel($f['estado']),
+                round($f['margen_pesos']),
+                $f['margen_pct'] === null ? '—' : $f['margen_pct'],
+            ];
+            [$bg, $fg] = DistribucionService::COLORES_SEMAFORO[$f['nivel']] ?? ['FFFFFF', '000000'];
+            $pintar[] = ['fila' => $filaExcel, 'col' => 'L', 'bg' => ltrim($bg, '#'), 'fg' => ltrim($fg, '#')];
+            $filaExcel++;
+        }
+
+        $t = $d['totales'];
+        $totalRow = ['TOTALES', '', '', round($t['distribuido']), round($t['otros']), round($t['mo']),
+            round($t['provision']), round($t['total']), round($t['pendiente']), '',
+            round($t['margen_pesos']), $t['margen_pct'] === null ? '—' : $t['margen_pct']];
+
+        $export = new \App\Exports\ConsultaCorteExport(
+            titulo: 'Consulta de obras por corte',
+            subtitulo: 'Corte: '.($meses[$mes] ?? $mes).' '.$anio.'   ·   '.$depLabel,
+            headers: $headers,
+            filas: $filasX,
+            totalRow: $totalRow,
+            pintar: $pintar,
+            usuario: (string) ($u?->name ?: $u?->email ?: 'Usuario'),
+            extraidoEn: now(),
+        );
+
+        $nombre = 'Obras_por_corte_'.$dep.'_'.$mes.'_'.$anio.'.xlsx';
+        return \Maatwebsite\Excel\Facades\Excel::download($export, $nombre);
+    }
+
+    /** Departamento efectivo para la consulta por corte, respetando la visibilidad del usuario. */
+    private function departamentoConsultaCorte(?User $u, ?string $elegido): string
+    {
+        $unico = $u?->departamentoUnico();
+        if ($unico) return $unico;                           // usuario restringido: su departamento
+        if (in_array($elegido, ['mantenimiento', 'instalaciones'], true)
+            && ($u === null || $u->puedeVerDepartamento($elegido))) {
+            return $elegido;
+        }
+        // Admin/contabilidad sin elegir: el primero que pueda ver (por defecto mantenimiento).
+        $vis = $u?->departamentosVisibles();
+        if (is_array($vis) && ! empty($vis)) return $vis[0];
+        return 'mantenimiento';
+    }
+
+    private function estadoLabel(string $estado): string
+    {
+        return ['abierta' => 'Abierta', 'parcial' => 'Parcial', 'cerrada' => 'Cerrada'][$estado] ?? ucfirst($estado);
+    }
+
+    /**
+     * Datos de la consulta "Obras por corte": por cada obra del departamento al corte, los valores REALES
+     * de la distribución vigente (propio/bolsa), MO y provisión del período, el pendiente de 1420, el
+     * estado (con la regla de reapertura) y el margen del mes. Mismo criterio de margen que el informe.
+     *
+     * @return array{mes:int,anio:int,departamento:string,vigente:?Distribucion,filas:array,totales:array}
+     */
+    private function consultaCorteData(int $mes, int $anio, string $dep): array
+    {
+        $esDep = fn ($cod) => \App\Models\User::departamentoDeCodigo((string) $cod) === $dep;
+
+        // Distribución VIGENTE del corte (enviada o último borrador): fuente de lo distribuido.
+        $vigente = Distribucion::where('mes', $mes)->where('anio', $anio)
+            ->where('departamento', $dep)->where('tipo', 'obras')
+            ->where('reemplazada', false)->orderByDesc('version')->first();
+
+        // Lo distribuido por obra en la vigente: propio (14→6) y desde bolsa (otros costos).
+        $porObra = [];
+        if ($vigente) {
+            foreach (AplicacionCosto::where('distribucion_id', $vigente->id)->get() as $l) {
+                $cod = (string) $l->codigo_proyecto;
+                $porObra[$cod] ??= ['propio' => 0.0, 'bolsa' => 0.0];
+                $m = (float) $l->monto_aplicar;
+                $l->origen_bolsa ? $porObra[$cod]['bolsa'] += $m : $porObra[$cod]['propio'] += $m;
+            }
+        }
+
+        $provPorObra = array_filter($this->provisionDelMesPorObra($mes, $anio),
+            fn ($v, $c) => $esDep($c), ARRAY_FILTER_USE_BOTH);
+        $moPorObra = array_filter($this->manoObraDistribuidaPorObra($mes, $anio, $dep),
+            fn ($v, $c) => $esDep($c), ARRAY_FILTER_USE_BOTH);
+
+        $ingMes   = $this->sumaMes('Ingreso', $anio, $mes);
+        $costoMes = $this->sumaMes('Costos aplicados', $anio, $mes);
+
+        // Saldo pendiente en 1420 (distribuible), acumulado al corte, por obra.
+        $pend14 = RegistroFinanciero::where('cuenta_mayor', 'Costos por aplicar')
+            ->where('cuenta_contable', 'like', \App\Services\DistribucionService::PREFIJO_BOLSA.'%')
+            ->where(function ($q) use ($anio, $mes) {
+                $q->where('anio', '<', $anio)->orWhere(fn ($s) => $s->where('anio', $anio)->where('mes', '<=', $mes));
+            })
+            ->selectRaw('codigo_proyecto, SUM(estado_er) as saldo')
+            ->groupBy('codigo_proyecto')->pluck('saldo', 'codigo_proyecto');
+
+        // Universo = TODAS las obras del departamento con cualquier actividad o saldo al corte.
+        $cerradasDep = ObraEstado::whereIn('estado', ['cerrada', 'cerrada_total', 'cerrada_parcial', 'parcial'])
+            ->pluck('codigo_proyecto');
+        $pendDep = $pend14->filter(fn ($s, $c) => abs((float) $s) >= 1)->keys();
+        $codigos = collect(array_keys($porObra))
+            ->merge(array_keys($provPorObra))->merge(array_keys($moPorObra))
+            ->merge(collect($ingMes)->keys())->merge(collect($costoMes)->keys())
+            ->merge($cerradasDep)->merge($pendDep)
+            ->map(fn ($c) => (string) $c)->filter($esDep)->unique();
+
+        // Excluir bolsas (U.N.) y bolsas de apoyo: no son obras.
+        $bolsaCodigos = array_flip(UnBolsa::codigos());
+        $codigos = $codigos->reject(fn ($c) => isset($bolsaCodigos[$c]) || in_array($c, self::BOLSAS_APOYO_EXCLUIDAS, true))
+            ->sort()->values()->all();
+
+        $fichas    = FichaProyecto::whereIn('codigo_proyecto', $codigos)->get()->keyBy('codigo_proyecto');
+        $nombreMov = RegistroFinanciero::whereIn('codigo_proyecto', $codigos)->pluck('nombre_proyecto', 'codigo_proyecto');
+        $cerradasPC    = ProyectoCerrado::pluck('codigo_proyecto')->flip();
+        $estadoManualR = ObraEstado::pluck('estado', 'codigo_proyecto');
+        $fechaCierreR  = ProyectoCerrado::whereNotNull('fecha_cierre')->pluck('fecha_cierre', 'codigo_proyecto')
+            ->merge(ObraEstado::whereNotNull('fecha_cierre')->pluck('fecha_cierre', 'codigo_proyecto'));
+        $cerradaEsteMes = function ($cod) use ($fechaCierreR, $mes, $anio): bool {
+            $f = $fechaCierreR[$cod] ?? null;
+            if (! $f) return false;
+            $c = \Illuminate\Support\Carbon::parse($f);
+            return (int) $c->year === (int) $anio && (int) $c->month === (int) $mes;
+        };
+
+        // Costo del mes en cuenta 6, separando el ajuste contable (reversos/compensaciones), igual que el informe.
+        $ORIGEN_AJUSTE = ['reverso_plano', 'ajuste_plano'];
+        $costoBaseMes = RegistroFinanciero::where('cuenta_mayor', 'Costos aplicados')
+            ->where('anio', $anio)->where('mes', $mes)->whereNotIn('origen', $ORIGEN_AJUSTE)
+            ->selectRaw('codigo_proyecto, SUM(estado_er) as total')->groupBy('codigo_proyecto')->pluck('total', 'codigo_proyecto');
+        $ajusteMes = RegistroFinanciero::where('cuenta_mayor', 'Costos aplicados')
+            ->where('anio', $anio)->where('mes', $mes)->whereIn('origen', $ORIGEN_AJUSTE)
+            ->selectRaw('codigo_proyecto, SUM(estado_er) as total')->groupBy('codigo_proyecto')->pluck('total', 'codigo_proyecto');
+
+        $filas = [];
+        $tot = ['distribuido' => 0.0, 'otros' => 0.0, 'mo' => 0.0, 'provision' => 0.0, 'total' => 0.0,
+            'pendiente' => 0.0, 'ingreso' => 0.0, 'costo' => 0.0, 'margen_pesos' => 0.0, 'margen_pct' => null];
+
+        foreach ($codigos as $cod) {
+            $a = $porObra[$cod] ?? ['propio' => 0.0, 'bolsa' => 0.0];
+            $distribuido = round((float) $a['propio'], 2);
+            $otros       = round((float) $a['bolsa'], 2);
+            $mo          = round((float) ($moPorObra[$cod] ?? 0), 2);
+            $prov        = round((float) ($provPorObra[$cod] ?? 0), 2);
+            $totalDist   = round($distribuido + $otros + $mo + $prov, 2);
+
+            $ing    = (float) ($ingMes[$cod] ?? 0);
+            $c6base = abs((float) ($costoBaseMes[$cod] ?? 0));
+            $ajuste = abs((float) ($ajusteMes[$cod] ?? 0));
+            $costoTot = round($c6base + $totalDist + $ajuste, 2);
+            $mc     = round($ing - $costoTot, 2);
+            $mcPct  = $ing != 0 ? round($mc / $ing * 100, 1) : null;
+
+            $saldo = (float) ($pend14[$cod] ?? 0);
+            $pend  = $saldo < 0 ? abs($saldo) : 0.0;            // pendiente total en 1420
+            $rest  = round(max(0.0, $pend - $distribuido), 2);  // saldo que queda por distribuir
+
+            // Estado efectivo (con la regla de reapertura): cerrada / parcial / abierta.
+            $em = (string) ($estadoManualR[$cod] ?? '');
+            $esCerrada = isset($cerradasPC[$cod]) || in_array($em, ['cerrada', 'cerrada_total'], true);
+            $reabierta = $esCerrada && abs($ing) >= 0.5 && ! $cerradaEsteMes($cod);
+            if ($esCerrada && ! $reabierta) {
+                $estado = 'cerrada';
+            } elseif ($esCerrada || in_array($em, ['parcial', 'cerrada_parcial'], true) || abs($ing) >= 0.5) {
+                $estado = 'parcial';
+            } else {
+                $estado = 'abierta';
+            }
+
+            $nivel = \App\Services\DistribucionService::nivelMargen($mcPct, $dep);
+
+            $filas[] = [
+                'codigo' => $cod,
+                'nombre' => $fichas[$cod]->nombre_obra ?? $nombreMov[$cod] ?? $cod,
+                'cliente' => $fichas[$cod]->cliente ?? '',
+                'distribuido' => $distribuido, 'otros' => $otros, 'mo' => $mo, 'provision' => $prov,
+                'total' => $totalDist, 'pendiente' => $rest, 'estado' => $estado,
+                'reabierta' => $reabierta,
+                'margen_pesos' => $mc, 'margen_pct' => $mcPct, 'nivel' => $nivel,
+            ];
+
+            $tot['distribuido'] += $distribuido; $tot['otros'] += $otros; $tot['mo'] += $mo;
+            $tot['provision'] += $prov; $tot['total'] += $totalDist; $tot['pendiente'] += $rest;
+            $tot['ingreso'] += $ing; $tot['costo'] += $costoTot; $tot['margen_pesos'] += $mc;
+        }
+
+        $tot['margen_pct'] = $tot['ingreso'] != 0 ? round($tot['margen_pesos'] / $tot['ingreso'] * 100, 1) : null;
+
+        return ['mes' => $mes, 'anio' => $anio, 'departamento' => $dep, 'vigente' => $vigente,
+            'filas' => $filas, 'totales' => $tot];
+    }
+
+    /**
      * Consulta de PROVISIONES (cuenta 26) por tercero, en solo lectura. Muestra el saldo de provisión
      * de cada tercero (Libro 1 = débito − crédito), acumulado al corte del período, con filtros por
      * departamento, período y buscador, y opción de desglose por proyecto/U.N. Depende de que la
