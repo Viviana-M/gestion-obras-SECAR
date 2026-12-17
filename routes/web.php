@@ -190,6 +190,9 @@ Route::middleware(['auth', UsuarioActivo::class])->group(function () {
         // Consulta de obras (solo lectura) para ingenieros: réplica en vivo de las tarjetas de la
         // distribución. Requiere solo operación:ver (la pantalla editable exige operación:editar).
         Route::get('/operativo/consulta-obras', [\App\Http\Controllers\Operativo\DistribucionCostosController::class, 'consultaObras'])->name('operativo.consulta-obras');
+        // Consulta "Obras por corte": todas las obras del departamento a una fecha de corte, con valores y estado.
+        Route::get('/operativo/consulta-corte', [\App\Http\Controllers\Operativo\DistribucionCostosController::class, 'consultaCorte'])->name('operativo.consulta-corte');
+        Route::get('/operativo/consulta-corte/excel', [\App\Http\Controllers\Operativo\DistribucionCostosController::class, 'consultaCorteExcel'])->name('operativo.consulta-corte.excel');
         // Consulta de provisiones (cuenta 26) por tercero, solo lectura.
         Route::get('/operativo/consulta-provisiones', [\App\Http\Controllers\Operativo\DistribucionCostosController::class, 'consultaProvisiones'])->name('operativo.consulta-provisiones');
         Route::get('/operativo/consulta-provisiones/excel', [\App\Http\Controllers\Operativo\DistribucionCostosController::class, 'consultaProvisionesExcel'])->name('operativo.consulta-provisiones.excel');
