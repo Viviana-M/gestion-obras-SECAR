@@ -13,9 +13,10 @@
 @endphp
 
 <x-page-banner title="Obras por corte" icon="📋" :badge="$depLabel[$departamento] ?? $departamento">
-    Todas las obras del departamento a la <b>fecha de corte</b> elegida, con el valor distribuido, otros
-    costos, mano de obra, provisiones, total, saldo pendiente de distribuir, estado y margen del mes ($ y %),
-    con semáforo. Muestra lo <b>efectivamente distribuido</b> en la versión vigente del corte. Solo lectura.
+    Todas las obras del departamento a la <b>fecha de corte</b> elegida, con los valores <b>acumulados al
+    corte</b> (sumados desde el inicio de la obra hasta ese mes): valor distribuido, otros costos, mano de
+    obra, provisiones, total, saldo pendiente de distribuir, estado y margen acumulado ($ y %), con semáforo.
+    Solo lectura.
 </x-page-banner>
 
 <x-filtros-panel>
@@ -56,7 +57,7 @@
 
 @unless($tieneVigente)
 <div style="margin:10px 0;background:#FFFBEB;border:1px solid #FDE68A;border-radius:10px;padding:10px 14px;font-size:12.5px;color:#92400E">
-    Este corte aún no tiene una distribución vigente: las obras aparecen con su saldo pendiente y estado, pero los valores distribuidos están en cero.
+    No hay distribuciones hasta este corte: las obras aparecen con su saldo pendiente y estado, pero los valores distribuidos acumulados están en cero.
 </div>
 @endunless
 
