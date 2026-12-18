@@ -3704,6 +3704,15 @@ private function resetPeriodoDepartamento(int $mes, int $anio, string $dep, arra
                 ->filter(fn ($o) => \App\Models\User::departamentoDeCodigo((string) $o->codigo_proyecto) === $dep)
                 ->mapWithKeys(fn ($o) => [$o->codigo_proyecto => (string) $o->observacion])
                 ->all();
+
+            // Congelar el DETALLE POR OBRA tal como está AL ENVIAR (inventario, otros costos, mano de obra,
+            // provisión, margen, pendiente, estado). Antes el informe congelado recalculaba este detalle EN
+            // VIVO, así que si después cambiaban las provisiones o la mano de obra del período, el detalle
+            // —y su total— se "movía" respecto al encabezado congelado. Congelándolo, el informe enviado ya
+            // no cambia. (Envíos previos a este cambio no lo tienen y siguen recalculándose en vivo.)
+            $snapshot['detalle_obras'] = $this->detalleObrasDistribucion(
+                $distribucion, is_array($snapshot['notas'] ?? null) ? $snapshot['notas'] : null, true
+            );
         }
 
         DistribucionVersion::create([
@@ -4267,9 +4276,13 @@ private function resetPeriodoDepartamento(int $mes, int $anio, string $dep, arra
             // enviada (congelado, no cambia al aplicar el plano) + provisión / MO del período. Las NOTAS
             // se toman del snapshot tomado AL ENVIAR (congeladas); si el envío es previo al congelado y no
             // hay snapshot de notas, se usan las actuales y la vista avisa que no están congeladas.
-            'detalleObras' => ($version->distribucion && in_array($version->evento, ['enviado', 'reenviado'], true))
-                ? $this->detalleObrasDistribucion($version->distribucion, is_array($snap['notas'] ?? null) ? $snap['notas'] : null, true)
-                : null,
+            // Detalle POR OBRA: se usa el CONGELADO del snapshot (tal cual al enviar) para que el informe no
+            // cambie. Solo los envíos PREVIOS a este congelado no lo tienen: esos se recalculan en vivo.
+            'detalleObras' => (isset($snap['detalle_obras']) && is_array($snap['detalle_obras']) && isset($snap['detalle_obras']['obras']))
+                ? $snap['detalle_obras']
+                : (($version->distribucion && in_array($version->evento, ['enviado', 'reenviado'], true))
+                    ? $this->detalleObrasDistribucion($version->distribucion, is_array($snap['notas'] ?? null) ? $snap['notas'] : null, true)
+                    : null),
             'notasCongeladas' => is_array($snap['notas'] ?? null),
         ];
 
