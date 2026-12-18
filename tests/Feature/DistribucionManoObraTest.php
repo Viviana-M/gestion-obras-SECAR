@@ -6,6 +6,7 @@ use App\Models\AutoliquidacionAporte;
 use App\Models\FichaProyecto;
 use App\Models\Homologacion;
 use App\Models\ManoObraAsignacion;
+use App\Models\ObraEstado;
 use App\Models\PlanoAplicado;
 use App\Models\RegistroFinanciero;
 use App\Models\TerceroManoObra;
@@ -70,6 +71,9 @@ class DistribucionManoObraTest extends TestCase
 
         FichaProyecto::create(['codigo_proyecto' => 'OB1', 'nombre_obra' => 'Obra 1', 'activa' => true]);
         FichaProyecto::create(['codigo_proyecto' => 'OB2', 'nombre_obra' => 'Obra 2', 'activa' => true]);
+        // Obras en trabajo (parciales): la MO se reconoce como costo (14→61) en obras que contabilizan.
+        ObraEstado::create(['codigo_proyecto' => 'OB1', 'estado' => 'parcial']);
+        ObraEstado::create(['codigo_proyecto' => 'OB2', 'estado' => 'parcial']);
     }
 
     private function bolsaMto($resp)

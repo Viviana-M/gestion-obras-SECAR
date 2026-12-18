@@ -4,6 +4,9 @@ namespace App\Services;
 
 use App\Models\Homologacion;
 use App\Models\ManoObraAsignacion;
+use App\Models\ObraEstado;
+use App\Models\ProyectoCerrado;
+use App\Models\RegistroFinanciero;
 use App\Models\UnBolsa;
 
 /**
@@ -20,6 +23,34 @@ class DistribucionManoObraService
         'mantenimiento' => '30020105',
         'instalaciones' => '30010103',
     ];
+
+    /** Memo por período de los datos para decidir si una obra contabiliza. */
+    private array $memoContabiliza = [];
+
+    /**
+     * ¿La obra RECONOCE costo (14→61) en el período? Mismo criterio que el resumen de distribución:
+     * cierre contable (ProyectoCerrado), estado manual cerrada/parcial, o facturación del mes. Una obra
+     * ABIERTA (sin cierre y sin ingreso) NO contabiliza: su costo no se reconoce todavía.
+     */
+    private function obraContabiliza(string $cod, int $mes, int $anio): bool
+    {
+        $k = $mes.'|'.$anio;
+        if (! isset($this->memoContabiliza[$k])) {
+            $this->memoContabiliza[$k] = [
+                'pc'  => ProyectoCerrado::pluck('codigo_proyecto')->flip(),
+                'est' => ObraEstado::pluck('estado', 'codigo_proyecto'),
+                'ing' => RegistroFinanciero::where('cuenta_mayor', 'Ingreso')
+                    ->where('mes', $mes)->where('anio', $anio)
+                    ->selectRaw('codigo_proyecto, SUM(estado_er) as t')
+                    ->groupBy('codigo_proyecto')->pluck('t', 'codigo_proyecto'),
+            ];
+        }
+        $m = $this->memoContabiliza[$k];
+        if (isset($m['pc'][$cod])) return true;                              // cierre contable
+        $e = (string) ($m['est'][$cod] ?? '');
+        if ($e !== '') return in_array($e, ['parcial', 'cerrada', 'cerrada_total', 'cerrada_parcial'], true);
+        return abs((float) ($m['ing'][$cod] ?? 0)) >= 0.5;                   // facturó este mes
+    }
 
     /**
      * Líneas del plano 14→61 (SIESA parcial) de una UN, preservando persona + obra destino:
@@ -38,6 +69,11 @@ class DistribucionManoObraService
         foreach (ManoObraAsignacion::where('bolsa_un', $bolsa)->where('mes', $mes)->where('anio', $anio)->get() as $a) {
             $monto = round((float) $a->monto, 2);
             if ($monto <= 0.005) continue;
+
+            // La mano de obra solo se RECONOCE como costo (14→61) en obras que contabilizan
+            // (cerradas/parciales/facturaron), igual que el inventario y que el resumen de distribución.
+            // En obras ABIERTAS no se reconoce: su MO no entra al plano (así el plano cuadra con el resumen).
+            if (! $this->obraContabiliza((string) $a->obra_destino, $mes, $anio)) continue;
 
             $c14     = (string) $a->cuenta_14;
             $c61     = (string) ($homol[$c14]->cuenta_61 ?? $c14);
