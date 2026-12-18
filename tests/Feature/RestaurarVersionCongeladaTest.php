@@ -130,6 +130,46 @@ class RestaurarVersionCongeladaTest extends TestCase
     }
 
     #[Test]
+    public function no_se_puede_restaurar_un_borrador_si_el_periodo_ya_esta_enviado(): void
+    {
+        // Borrador viejo (reemplazado) y un ENVÍO vigente del período.
+        $borr = $this->dist('mantenimiento', 1, true, 'borrador');
+        $env  = $this->dist('mantenimiento', 2, false, 'enviado');
+        $verBorr = $this->version($borr, 'guardado');
+        $this->version($env, 'enviado');
+
+        $this->actingAs($this->operador())
+            ->post(route('operativo.distribucion.version.restaurar', $verBorr))
+            ->assertStatus(422);
+
+        // Nada cambió: el envío sigue vigente y el borrador reemplazado.
+        $borr->refresh();
+        $env->refresh();
+        $this->assertTrue($borr->reemplazada);
+        $this->assertFalse($env->reemplazada);
+        $this->assertSame('enviado', $env->estado);
+    }
+
+    #[Test]
+    public function un_envio_si_puede_restaurarse_aunque_haya_otro_envio_vigente(): void
+    {
+        // Dos envíos: el viejo reemplazado, el nuevo vigente. Restaurar el viejo SÍ se permite.
+        $viejo = $this->dist('mantenimiento', 1, true, 'enviado');
+        $nuevo = $this->dist('mantenimiento', 2, false, 'enviado');
+        $verViejo = $this->version($viejo, 'enviado');
+        $this->version($nuevo, 'enviado');
+
+        $this->actingAs($this->operador())
+            ->post(route('operativo.distribucion.version.restaurar', $verViejo))
+            ->assertRedirect()->assertSessionHasNoErrors();
+
+        $viejo->refresh();
+        $nuevo->refresh();
+        $this->assertFalse($viejo->reemplazada);
+        $this->assertTrue($nuevo->reemplazada);
+    }
+
+    #[Test]
     public function un_evento_no_restaurable_se_rechaza(): void
     {
         $d = $this->dist('mantenimiento', 1, false);

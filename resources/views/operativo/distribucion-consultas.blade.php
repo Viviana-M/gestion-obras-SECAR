@@ -127,7 +127,10 @@
                                 // Se puede restaurar cualquier versión (envío o borrador) menos la última (la vigente):
                                 // un envío vuelve congelado; un borrador vuelve como borrador editable.
                                 $esRestaurable = $esEnvio || $h['evento'] === 'guardado';
-                                $puedeRestaurar = $esRestaurable && $i !== 0 && auth()->user()?->puedeEditarModulo('operacion');
+                                // Un BORRADOR no puede pisar un período ya enviado (los envíos sí se pueden restaurar).
+                                $periodoEnviado = ($o['estado'] ?? '') === 'enviado';
+                                $puedeRestaurar = $esRestaurable && $i !== 0 && auth()->user()?->puedeEditarModulo('operacion')
+                                    && ! ($periodoEnviado && ! $esEnvio);
                                 $confirmRestaurar = $esEnvio
                                     ? '¿Restaurar esta versión ENVIADA como la vigente?\n\nLa distribución (inventario y otros costos) y el informe vuelven a quedar como en esta versión, PROVISIÓN incluida, y será la que use contabilidad. Las provisiones del mes NO se tocan. Queda en la trazabilidad.'
                                     : '¿Restaurar este BORRADOR como el borrador vigente y editable?\n\nEsa versión vuelve a ser el borrador del período para seguir trabajándolo; reemplaza el borrador o envío actual. Queda en la trazabilidad.';

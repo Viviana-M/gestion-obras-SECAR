@@ -4359,6 +4359,17 @@ private function resetPeriodoDepartamento(int $mes, int $anio, string $dep, arra
         $anio = (int) $dist->anio;
         $dep  = $dist->departamento;
 
+        // Un BORRADOR no puede pisar un período ya ENVIADO a contabilidad: si hay un envío vigente, restaurar
+        // un borrador lo dejaría de nuevo en borrador (des-enviaría). Se bloquea; para volver a borrador hay
+        // que reabrir el envío primero. (Restaurar OTRO envío sí reemplaza al vigente: ese es el flujo normal.)
+        if (! $esCongelada) {
+            $hayEnvioVigente = Distribucion::where('mes', $mes)->where('anio', $anio)
+                ->where('departamento', $dep)->where('tipo', 'obras')
+                ->where('reemplazada', false)->where('estado', 'enviado')->exists();
+            abort_if($hayEnvioVigente, 422,
+                'No puedes restaurar un borrador: el período ya está enviado a contabilidad. Reábrelo primero si necesitas volver a borrador.');
+        }
+
         DB::transaction(function () use ($dist, $version, $esCongelada, $mes, $anio, $dep, $request) {
             $base = fn () => Distribucion::where('mes', $mes)->where('anio', $anio)
                 ->where('departamento', $dep)->where('tipo', 'obras');
