@@ -46,10 +46,12 @@ class PlanoManoObraContabilidadTest extends TestCase
             'mes' => 10, 'anio' => 2026, 'origen' => 'biable',
         ]);
 
-        // Mano de obra distribuida: Juan (300.000) a la obra OB1.
+        // Mano de obra distribuida: Juan (300.000) a la obra OB1. OB1 contabiliza (parcial), que es cuando
+        // la MO se reconoce como costo 14→61 en el plano (una obra abierta no la reconocería).
         ManoObraAsignacion::create(['bolsa_un' => 'MTO00099', 'cuenta_14' => '14200530', 'persona' => '111',
             'tercero' => '111', 'tercero_nombre' => 'Juan', 'obra_destino' => 'OB1', 'monto' => 300000,
             'mes' => 10, 'anio' => 2026, 'origen' => 'manual']);
+        ObraEstado::create(['codigo_proyecto' => 'OB1', 'estado' => 'parcial', 'user_id' => $uid]);
 
         // Distribución de costos enviada (plano de costos = 1.000.000).
         ObraEstado::create(['codigo_proyecto' => 'C-900', 'estado' => 'parcial', 'user_id' => $uid]);
