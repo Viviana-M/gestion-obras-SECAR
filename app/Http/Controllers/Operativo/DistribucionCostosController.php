@@ -4319,29 +4319,32 @@ private function resetPeriodoDepartamento(int $mes, int $anio, string $dep, arra
     }
 
     /**
-     * RESTAURAR una versión CONGELADA: volver a dejar esa distribución enviada como la VIGENTE del período
-     * y departamento, como estaba cuando se envió. La distribución elegida conserva intactas sus líneas
-     * (inventario + otros costos), así que al quedar vigente el plano de contabilidad y el resumen vuelven
-     * a reflejar ESA foto. Las demás versiones del grupo quedan reemplazadas.
+     * RESTAURAR una versión: volver a dejar esa distribución como la VIGENTE del período y departamento.
+     * La distribución elegida conserva intactas sus líneas (inventario + otros costos), así que al quedar
+     * vigente el resumen y el plano vuelven a reflejar ESA foto. Las demás versiones del grupo quedan
+     * reemplazadas. Funciona en DOS modos según la versión que se restaura:
      *
-     * Reglas (pedido del cliente):
-     *   - SOLO se restauran versiones congeladas (enviado/reenviado/restaurado). Los BORRADORES ('guardado')
-     *     NO se pueden restaurar.
-     *   - La FOTO se CONGELA tal como estaba en la versión restaurada (incluida su PROVISIÓN por obra): el
-     *     informe restaurado NO se recalcula en vivo, sino que copia el snapshot congelado de esa versión.
-     *     Así, si después de enviar se registraron provisiones nuevas, el informe restaurado sigue mostrando
-     *     la provisión de ESA versión, no la actual. (Las provisiones son registros contables aparte y NO se
-     *     modifican en la tabla: solo se congela lo que el informe MUESTRA.)
-     *   - Queda registrado en la bitácora como evento 'restaurado'.
+     *   - CONGELADA (enviado/reenviado/restaurado): vuelve como ENVIADA (solo lectura). La FOTO se congela
+     *     tal como estaba en esa versión, incluida su PROVISIÓN por obra: el informe restaurado NO se
+     *     recalcula en vivo, copia el snapshot congelado de esa versión. (Las provisiones de la tabla NO se
+     *     modifican: solo se congela lo que el informe MUESTRA.) Queda en bitácora como 'restaurado'.
+     *
+     *   - BORRADOR ('guardado'): vuelve como BORRADOR EDITABLE (no se envía a contabilidad). Así se puede
+     *     retomar un borrador anterior para seguir trabajándolo. Queda en bitácora como 'guardado'.
+     *
+     * NOTA: restaurar un borrador cuando el período tenía un envío vigente lo deja de nuevo en borrador
+     * (el envío anterior queda reemplazado); es volver a la edición de esa versión.
      */
     public function restaurarVersion(Request $request, DistribucionVersion $version)
     {
         abort_unless($request->user()->puedeEditarModulo('operacion'), 403,
             'No tienes permiso para editar Operación.');
 
-        // Candado del cliente: solo versiones CONGELADAS, nunca borradores.
-        abort_unless(in_array($version->evento, self::EVENTOS_CONGELADOS, true), 422,
-            'Solo se pueden restaurar versiones enviadas (congeladas), no borradores.');
+        // Se pueden restaurar versiones congeladas (envíos) y borradores ('guardado'). Otros eventos de
+        // bitácora (reabierto/bloqueado) no son estados restaurables.
+        $esCongelada = in_array($version->evento, self::EVENTOS_CONGELADOS, true);
+        abort_unless($esCongelada || $version->evento === 'guardado', 422,
+            'Esta versión no se puede restaurar.');
 
         $dist = $version->distribucion;
         abort_unless($dist !== null, 404, 'La distribución de esta versión ya no existe.');
@@ -4356,7 +4359,18 @@ private function resetPeriodoDepartamento(int $mes, int $anio, string $dep, arra
         $anio = (int) $dist->anio;
         $dep  = $dist->departamento;
 
-        DB::transaction(function () use ($dist, $version, $mes, $anio, $dep, $request) {
+        // Un BORRADOR no puede pisar un período ya ENVIADO a contabilidad: si hay un envío vigente, restaurar
+        // un borrador lo dejaría de nuevo en borrador (des-enviaría). Se bloquea; para volver a borrador hay
+        // que reabrir el envío primero. (Restaurar OTRO envío sí reemplaza al vigente: ese es el flujo normal.)
+        if (! $esCongelada) {
+            $hayEnvioVigente = Distribucion::where('mes', $mes)->where('anio', $anio)
+                ->where('departamento', $dep)->where('tipo', 'obras')
+                ->where('reemplazada', false)->where('estado', 'enviado')->exists();
+            abort_if($hayEnvioVigente, 422,
+                'No puedes restaurar un borrador: el período ya está enviado a contabilidad. Reábrelo primero si necesitas volver a borrador.');
+        }
+
+        DB::transaction(function () use ($dist, $version, $esCongelada, $mes, $anio, $dep, $request) {
             $base = fn () => Distribucion::where('mes', $mes)->where('anio', $anio)
                 ->where('departamento', $dep)->where('tipo', 'obras');
 
@@ -4364,33 +4378,51 @@ private function resetPeriodoDepartamento(int $mes, int $anio, string $dep, arra
             // en "Mis distribuciones" (que toma la de mayor versión), no solo la vigente (reemplazada=0).
             $maxVersion = (int) $base()->max('version');
 
-            // Todas las demás del grupo quedan reemplazadas: contabilidad no tiene dudas de cuál es la vigente.
+            // Todas las demás del grupo quedan reemplazadas: no hay dudas de cuál es la vigente.
             $base()->where('id', '!=', $dist->id)->update(['reemplazada' => true]);
 
             $dist->reemplazada = false;         // vuelve a ser la vigente
-            $dist->estado = 'enviado';          // congelada (solo lectura)
-            $dist->edicion_habilitada = false;
             $dist->version = $maxVersion + 1;   // la deja arriba (representativa)
             $dist->lock_version = (int) ($dist->lock_version ?? 0) + 1;
-            $dist->enviado_at = now();
-            $dist->enviado_por = $request->user()?->id;
-            $dist->save();
 
-            // Bitácora: COPIAR la foto congelada de la versión restaurada (resumen, bolsas, notas y detalle
-            // por obra CON su provisión), para que el informe restaurado quede idéntico a esa versión y no
-            // se recalcule en vivo. Si fuese un envío previo al congelado (sin snapshot), se arma en vivo.
-            DistribucionVersion::create([
-                'distribucion_id' => $dist->id,
-                'evento'          => 'restaurado',
-                'user_id'         => $request->user()?->id,
-                'user_nombre'     => $request->user()?->name,
-                'snapshot'        => ! empty($version->snapshot) ? $version->snapshot : $this->armarSnapshotResumen($dist),
-            ]);
+            if ($esCongelada) {
+                // Vuelve ENVIADA (congelada, solo lectura).
+                $dist->estado = 'enviado';
+                $dist->edicion_habilitada = false;
+                $dist->enviado_at = now();
+                $dist->enviado_por = $request->user()?->id;
+                $dist->save();
+
+                // Bitácora: COPIAR la foto congelada de la versión restaurada (resumen, bolsas, notas y
+                // detalle por obra CON su provisión), para que el informe quede idéntico a esa versión y no
+                // se recalcule en vivo. Si fuese un envío previo al congelado (sin snapshot), se arma en vivo.
+                DistribucionVersion::create([
+                    'distribucion_id' => $dist->id,
+                    'evento'          => 'restaurado',
+                    'user_id'         => $request->user()?->id,
+                    'user_nombre'     => $request->user()?->name,
+                    'snapshot'        => ! empty($version->snapshot) ? $version->snapshot : $this->armarSnapshotResumen($dist),
+                ]);
+            } else {
+                // Vuelve como BORRADOR EDITABLE (no se envía a contabilidad).
+                $dist->estado = 'borrador';
+                $dist->edicion_habilitada = true;
+                $dist->save();
+
+                // Bitácora: queda como un guardado normal (foto de resumen en vivo del borrador vigente).
+                DistribucionVersion::create([
+                    'distribucion_id' => $dist->id,
+                    'evento'          => 'guardado',
+                    'user_id'         => $request->user()?->id,
+                    'user_nombre'     => $request->user()?->name,
+                    'snapshot'        => $this->armarSnapshotResumen($dist),
+                ]);
+            }
         });
 
-        return redirect()->route('operativo.distribucion.consultas')->with('ok',
-            'Distribución restaurada: la versión seleccionada vuelve a ser la vigente para contabilidad. '
-            .'Las provisiones del mes no se modificaron.');
+        return redirect()->route('operativo.distribucion.consultas')->with('ok', $esCongelada
+            ? 'Distribución restaurada: la versión enviada vuelve a ser la vigente. Las provisiones del mes no se modificaron.'
+            : 'Borrador restaurado: esa versión vuelve a ser el borrador vigente y editable.');
     }
 
     private function nuevaObra($cod, $nombre, $cerradas, $estadosObra, $fichas,

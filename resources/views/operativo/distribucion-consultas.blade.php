@@ -124,9 +124,16 @@
                             @foreach($f['historial'] as $i => $h)
                             @php
                                 $esEnvio = in_array($h['evento'], ['enviado', 'reenviado', 'restaurado'], true);
-                                // Solo se restauran versiones CONGELADAS (envíos), nunca borradores, y no la que ya es la vigente.
-                                $puedeRestaurar = $esEnvio && auth()->user()?->puedeEditarModulo('operacion')
-                                    && (int) $h['id'] !== (int) ($o['version_final_id'] ?? 0);
+                                // Se puede restaurar cualquier versión (envío o borrador) menos la última (la vigente):
+                                // un envío vuelve congelado; un borrador vuelve como borrador editable.
+                                $esRestaurable = $esEnvio || $h['evento'] === 'guardado';
+                                // Un BORRADOR no puede pisar un período ya enviado (los envíos sí se pueden restaurar).
+                                $periodoEnviado = ($o['estado'] ?? '') === 'enviado';
+                                $puedeRestaurar = $esRestaurable && $i !== 0 && auth()->user()?->puedeEditarModulo('operacion')
+                                    && ! ($periodoEnviado && ! $esEnvio);
+                                $confirmRestaurar = $esEnvio
+                                    ? '¿Restaurar esta versión ENVIADA como la vigente?\n\nLa distribución (inventario y otros costos) y el informe vuelven a quedar como en esta versión, PROVISIÓN incluida, y será la que use contabilidad. Las provisiones del mes NO se tocan. Queda en la trazabilidad.'
+                                    : '¿Restaurar este BORRADOR como el borrador vigente y editable?\n\nEsa versión vuelve a ser el borrador del período para seguir trabajándolo; reemplaza el borrador o envío actual. Queda en la trazabilidad.';
                             @endphp
                             <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:11.5px;padding:5px 8px;border:1px solid #E5E7EB;border-radius:6px;background:{{ $i === 0 ? '#F0FDF4' : '#fff' }}">
                                 <span style="font-size:10px;font-weight:600;padding:2px 8px;border-radius:8px;{{ $esEnvio ? 'background:#EFF6FF;color:#1B3F6E' : 'background:#F3F4F6;color:#6B7280' }}">{{ $eventoLabel[$h['evento']] ?? ucfirst($h['evento']) }}</span>
@@ -139,7 +146,7 @@
                                 <a href="{{ route('operativo.distribucion.version', $h['id']) }}" target="_blank" style="margin-left:auto;font-size:11px;padding:4px 10px;border:1px solid #6366F1;color:#4338CA;border-radius:6px;text-decoration:none">Ver</a>
                                 @if($puedeRestaurar)
                                 <form method="POST" action="{{ route('operativo.distribucion.version.restaurar', $h['id']) }}" style="display:inline"
-                                      onsubmit="return confirm('¿Restaurar esta versión como la vigente?\n\nLa distribución (inventario y otros costos) volverá a quedar como en esta versión enviada, y será la que use contabilidad. Las provisiones del mes NO se tocan. Queda registrado en la trazabilidad.')">
+                                      onsubmit="return confirm('{{ $confirmRestaurar }}')">
                                     @csrf
                                     <button type="submit" style="font-size:11px;padding:4px 10px;border:1px solid #B45309;color:#B45309;background:#FFFBEB;border-radius:6px;cursor:pointer">↩ Restaurar</button>
                                 </form>
