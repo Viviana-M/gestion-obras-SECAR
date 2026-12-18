@@ -1,0 +1,131 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Distribucion;
+use App\Models\DistribucionVersion;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use PHPUnit\Framework\Attributes\Test;
+use Tests\TestCase;
+
+/**
+ * Botón "Restaurar": permite volver a dejar una versión CONGELADA (enviada) como la vigente del período.
+ * Reglas del cliente:
+ *   - Solo se restauran versiones congeladas (enviado/reenviado/restaurado), NUNCA borradores ('guardado').
+ *   - La restaurada vuelve a ser la vigente (reemplazada=0) y la de mayor versión; las demás quedan
+ *     reemplazadas. Queda registrada en la bitácora como evento 'restaurado'.
+ *   - Respeta la visibilidad por departamento.
+ */
+class RestaurarVersionCongeladaTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function operador(): User
+    {
+        return User::factory()->create([
+            'rol' => 'aux_costos', 'activo' => true, 'permisos_modulos' => ['operacion' => 'editar'],
+        ]);
+    }
+
+    private function dirInstalaciones(): User
+    {
+        return User::factory()->create([
+            'rol' => 'aux_costos', 'activo' => true,
+            'permisos_modulos' => ['operacion' => 'editar', 'dep_instalaciones' => 'ver'],
+        ]);
+    }
+
+    private function dist(string $dep, int $version, bool $reemplazada, string $estado = 'enviado'): Distribucion
+    {
+        return Distribucion::create([
+            'mes' => 11, 'anio' => 2026, 'departamento' => $dep, 'tipo' => 'obras',
+            'version' => $version, 'lock_version' => 1, 'estado' => $estado, 'reemplazada' => $reemplazada,
+            'edicion_habilitada' => false,
+        ]);
+    }
+
+    private function version(Distribucion $d, string $evento, array $snapshot = []): DistribucionVersion
+    {
+        return DistribucionVersion::create([
+            'distribucion_id' => $d->id, 'evento' => $evento, 'user_nombre' => 'Tester',
+            'snapshot' => $snapshot ?: ['mes' => 11, 'anio' => 2026, 'departamento' => $d->departamento],
+        ]);
+    }
+
+    #[Test]
+    public function restaurar_una_version_enviada_la_vuelve_a_dejar_vigente(): void
+    {
+        // v1 enviada (ya reemplazada por v2), v2 enviada vigente.
+        $v1 = $this->dist('mantenimiento', 1, true);
+        $v2 = $this->dist('mantenimiento', 2, false);
+        // Foto congelada de v1 con una provisión conocida (415M), distinta de la que tendría hoy en vivo.
+        $snapV1 = [
+            'mes' => 11, 'anio' => 2026, 'departamento' => 'mantenimiento',
+            'todo' => ['mc_pct' => 21.1],
+            'detalle_obras' => ['obras' => [], 'totales' => ['prov' => 415_000_000.0, 'distTot' => 1_643_957_182.0]],
+        ];
+        $verV1 = $this->version($v1, 'enviado', $snapV1);
+        $this->version($v2, 'enviado');
+
+        $this->actingAs($this->operador())
+            ->post(route('operativo.distribucion.version.restaurar', $verV1))
+            ->assertRedirect(route('operativo.distribucion.consultas'))
+            ->assertSessionHasNoErrors();
+
+        $v1->refresh();
+        $v2->refresh();
+
+        // v1 vuelve a ser la vigente y la de mayor versión (representativa).
+        $this->assertFalse($v1->reemplazada);
+        $this->assertSame('enviado', $v1->estado);
+        $this->assertSame(3, (int) $v1->version); // max (2) + 1
+
+        // v2 queda reemplazada.
+        $this->assertTrue($v2->reemplazada);
+
+        // Queda registrado el evento 'restaurado' en la bitácora de v1.
+        $this->assertDatabaseHas('distribucion_versiones', [
+            'distribucion_id' => $v1->id, 'evento' => 'restaurado',
+        ]);
+
+        // La foto restaurada COPIA el snapshot congelado de v1 (provisión incluida): no se recalcula en vivo.
+        $restaurada = DistribucionVersion::where('distribucion_id', $v1->id)
+            ->where('evento', 'restaurado')->latest('id')->first();
+        $this->assertSame(415_000_000.0, (float) $restaurada->snapshot['detalle_obras']['totales']['prov']);
+        $this->assertSame(1_643_957_182.0, (float) $restaurada->snapshot['detalle_obras']['totales']['distTot']);
+    }
+
+    #[Test]
+    public function no_se_puede_restaurar_un_borrador(): void
+    {
+        $v1 = $this->dist('mantenimiento', 1, false, 'borrador');
+        $verGuardado = $this->version($v1, 'guardado'); // evento de borrador
+
+        $this->actingAs($this->operador())
+            ->post(route('operativo.distribucion.version.restaurar', $verGuardado))
+            ->assertStatus(422);
+
+        // Nada cambió y NO se creó un evento 'restaurado'.
+        $v1->refresh();
+        $this->assertSame('borrador', $v1->estado);
+        $this->assertSame(1, (int) $v1->version);
+        $this->assertDatabaseMissing('distribucion_versiones', [
+            'distribucion_id' => $v1->id, 'evento' => 'restaurado',
+        ]);
+    }
+
+    #[Test]
+    public function un_usuario_de_instalaciones_no_puede_restaurar_una_version_de_mantenimiento(): void
+    {
+        $v1 = $this->dist('mantenimiento', 1, true);
+        $verV1 = $this->version($v1, 'enviado');
+
+        $this->actingAs($this->dirInstalaciones())
+            ->post(route('operativo.distribucion.version.restaurar', $verV1))
+            ->assertStatus(403);
+
+        $v1->refresh();
+        $this->assertTrue($v1->reemplazada); // intacta
+    }
+}

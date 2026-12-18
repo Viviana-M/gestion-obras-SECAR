@@ -37,6 +37,12 @@ class DistribucionCostosController extends Controller
      *  las vistas (incluida admin/director, que no filtra por prefijo de departamento). */
     private const BOLSAS_APOYO_EXCLUIDAS = ['ADM00099', 'COM00099', 'CNT00099'];
 
+    /** Eventos de versión que dejan el informe CONGELADO (foto inmutable al enviar). Son los únicos que:
+     *  (a) guardan bolsas/notas/detalle en el snapshot, (b) muestran el "Informe de costos" congelado, y
+     *  (c) se pueden RESTAURAR (volver a dejar esa versión como la vigente). Los borradores ('guardado')
+     *  NO entran: no se pueden restaurar. 'restaurado' es el evento que deja una restauración en bitácora. */
+    private const EVENTOS_CONGELADOS = ['enviado', 'reenviado', 'restaurado'];
+
     private array $categorias = DistribucionService::CATEGORIAS;
 
     private DistribucionService $svc;
@@ -68,7 +74,7 @@ class DistribucionCostosController extends Controller
 
         $usuarios = User::pluck('name', 'id');
 
-        $finales = DistribucionVersion::whereIn('evento', ['enviado', 'reenviado'])
+        $finales = DistribucionVersion::whereIn('evento', self::EVENTOS_CONGELADOS)
             ->orderByDesc('id')->get(['id', 'distribucion_id'])
             ->unique('distribucion_id')->keyBy('distribucion_id');
 
@@ -131,7 +137,7 @@ class DistribucionCostosController extends Controller
         $eventosPorDist = $obrasDistIds->isEmpty()
             ? collect()
             : DistribucionVersion::whereIn('distribucion_id', $obrasDistIds->all())
-                ->whereIn('evento', ['guardado', 'enviado', 'reenviado'])
+                ->whereIn('evento', array_merge(['guardado'], self::EVENTOS_CONGELADOS))
                 ->orderByDesc('id')
                 ->selectRaw(
                     'id, distribucion_id, evento, user_nombre, created_at, '
@@ -670,7 +676,7 @@ class DistribucionCostosController extends Controller
         if ($distribucion && $distribucion->estado === 'enviado' && ! $distribucion->edicion_habilitada
             && $request->routeIs('operativo.distribucion')) {
             $informeVer = DistribucionVersion::where('distribucion_id', $distribucion->id)
-                ->whereIn('evento', ['enviado', 'reenviado'])
+                ->whereIn('evento', self::EVENTOS_CONGELADOS)
                 ->orderByDesc('id')->first();
 
             return view('operativo.distribucion-enviado', [
@@ -1182,7 +1188,7 @@ class DistribucionCostosController extends Controller
         $informeVersionId = null;   // versión enviada a la que apunta el botón "Ver informe de costos (congelado)"
         if ($bloqueado && $distribucion) {
             $snapEnviado = DistribucionVersion::where('distribucion_id', $distribucion->id)
-                ->whereIn('evento', ['enviado', 'reenviado'])
+                ->whereIn('evento', self::EVENTOS_CONGELADOS)
                 ->orderByDesc('id')->first();
             $informeVersionId = $snapEnviado?->id;
             $snap = $snapEnviado?->snapshot ?? [];
@@ -3685,7 +3691,7 @@ private function resetPeriodoDepartamento(int $mes, int $anio, string $dep, arra
         // Al ENVIAR, congelar también el estado de las bolsas (Otros costos / MO) tal como está en este
         // momento (antes de que contabilidad aplique el plano). La vista bloqueada lo pinta desde aquí,
         // así aplicar —que mueve 14→6 y baja el saldo de la cuenta 14— no altera las cifras congeladas.
-        if (in_array($evento, ['enviado', 'reenviado'], true)) {
+        if (in_array($evento, self::EVENTOS_CONGELADOS, true)) {
             $snapshot['bolsas'] = $this->svc->bolsasGrandes(
                 $distribucion->departamento,
                 Homologacion::periodo((int) $distribucion->anio, (int) $distribucion->mes),
@@ -4271,7 +4277,7 @@ private function resetPeriodoDepartamento(int $mes, int $anio, string $dep, arra
             // Bolsas CONGELADAS al enviar (Otros costos / MO). Nunca en vivo: así el informe no se mueve
             // cuando contabilidad aplica el plano. Puede faltar en envíos previos a esta función.
             'bolsas'     => is_array($snap['bolsas'] ?? null) ? array_values($snap['bolsas']) : [],
-            'informe'    => (bool) in_array($version->evento, ['enviado', 'reenviado'], true),
+            'informe'    => (bool) in_array($version->evento, self::EVENTOS_CONGELADOS, true),
             // Detalle POR OBRA congelado: se reconstruye desde AplicacionCosto de la distribución
             // enviada (congelado, no cambia al aplicar el plano) + provisión / MO del período. Las NOTAS
             // se toman del snapshot tomado AL ENVIAR (congeladas); si el envío es previo al congelado y no
@@ -4280,7 +4286,7 @@ private function resetPeriodoDepartamento(int $mes, int $anio, string $dep, arra
             // cambie. Solo los envíos PREVIOS a este congelado no lo tienen: esos se recalculan en vivo.
             'detalleObras' => (isset($snap['detalle_obras']) && is_array($snap['detalle_obras']) && isset($snap['detalle_obras']['obras']))
                 ? $snap['detalle_obras']
-                : (($version->distribucion && in_array($version->evento, ['enviado', 'reenviado'], true))
+                : (($version->distribucion && in_array($version->evento, self::EVENTOS_CONGELADOS, true))
                     ? $this->detalleObrasDistribucion($version->distribucion, is_array($snap['notas'] ?? null) ? $snap['notas'] : null, true)
                     : null),
             'notasCongeladas' => is_array($snap['notas'] ?? null),
@@ -4310,6 +4316,81 @@ private function resetPeriodoDepartamento(int $mes, int $anio, string $dep, arra
         $datos['descargar'] = false;
         $datos['soloLectura'] = true;
         return view('operativo.distribucion-resumen', $datos);
+    }
+
+    /**
+     * RESTAURAR una versión CONGELADA: volver a dejar esa distribución enviada como la VIGENTE del período
+     * y departamento, como estaba cuando se envió. La distribución elegida conserva intactas sus líneas
+     * (inventario + otros costos), así que al quedar vigente el plano de contabilidad y el resumen vuelven
+     * a reflejar ESA foto. Las demás versiones del grupo quedan reemplazadas.
+     *
+     * Reglas (pedido del cliente):
+     *   - SOLO se restauran versiones congeladas (enviado/reenviado/restaurado). Los BORRADORES ('guardado')
+     *     NO se pueden restaurar.
+     *   - La FOTO se CONGELA tal como estaba en la versión restaurada (incluida su PROVISIÓN por obra): el
+     *     informe restaurado NO se recalcula en vivo, sino que copia el snapshot congelado de esa versión.
+     *     Así, si después de enviar se registraron provisiones nuevas, el informe restaurado sigue mostrando
+     *     la provisión de ESA versión, no la actual. (Las provisiones son registros contables aparte y NO se
+     *     modifican en la tabla: solo se congela lo que el informe MUESTRA.)
+     *   - Queda registrado en la bitácora como evento 'restaurado'.
+     */
+    public function restaurarVersion(Request $request, DistribucionVersion $version)
+    {
+        abort_unless($request->user()->puedeEditarModulo('operacion'), 403,
+            'No tienes permiso para editar Operación.');
+
+        // Candado del cliente: solo versiones CONGELADAS, nunca borradores.
+        abort_unless(in_array($version->evento, self::EVENTOS_CONGELADOS, true), 422,
+            'Solo se pueden restaurar versiones enviadas (congeladas), no borradores.');
+
+        $dist = $version->distribucion;
+        abort_unless($dist !== null, 404, 'La distribución de esta versión ya no existe.');
+        abort_unless(($dist->tipo ?? 'obras') !== 'areas', 422,
+            'Esta versión no corresponde a una distribución de obras.');
+
+        // Visibilidad por departamento (un director restringido solo gestiona el suyo).
+        abort_unless($request->user()->puedeVerDepartamento($dist->departamento), 403,
+            'No puedes restaurar distribuciones de otro departamento.');
+
+        $mes  = (int) $dist->mes;
+        $anio = (int) $dist->anio;
+        $dep  = $dist->departamento;
+
+        DB::transaction(function () use ($dist, $version, $mes, $anio, $dep, $request) {
+            $base = fn () => Distribucion::where('mes', $mes)->where('anio', $anio)
+                ->where('departamento', $dep)->where('tipo', 'obras');
+
+            // La restaurada pasa a ser la de MAYOR versión del grupo, para que también sea la representativa
+            // en "Mis distribuciones" (que toma la de mayor versión), no solo la vigente (reemplazada=0).
+            $maxVersion = (int) $base()->max('version');
+
+            // Todas las demás del grupo quedan reemplazadas: contabilidad no tiene dudas de cuál es la vigente.
+            $base()->where('id', '!=', $dist->id)->update(['reemplazada' => true]);
+
+            $dist->reemplazada = false;         // vuelve a ser la vigente
+            $dist->estado = 'enviado';          // congelada (solo lectura)
+            $dist->edicion_habilitada = false;
+            $dist->version = $maxVersion + 1;   // la deja arriba (representativa)
+            $dist->lock_version = (int) ($dist->lock_version ?? 0) + 1;
+            $dist->enviado_at = now();
+            $dist->enviado_por = $request->user()?->id;
+            $dist->save();
+
+            // Bitácora: COPIAR la foto congelada de la versión restaurada (resumen, bolsas, notas y detalle
+            // por obra CON su provisión), para que el informe restaurado quede idéntico a esa versión y no
+            // se recalcule en vivo. Si fuese un envío previo al congelado (sin snapshot), se arma en vivo.
+            DistribucionVersion::create([
+                'distribucion_id' => $dist->id,
+                'evento'          => 'restaurado',
+                'user_id'         => $request->user()?->id,
+                'user_nombre'     => $request->user()?->name,
+                'snapshot'        => ! empty($version->snapshot) ? $version->snapshot : $this->armarSnapshotResumen($dist),
+            ]);
+        });
+
+        return redirect()->route('operativo.distribucion.consultas')->with('ok',
+            'Distribución restaurada: la versión seleccionada vuelve a ser la vigente para contabilidad. '
+            .'Las provisiones del mes no se modificaron.');
     }
 
     private function nuevaObra($cod, $nombre, $cerradas, $estadosObra, $fichas,

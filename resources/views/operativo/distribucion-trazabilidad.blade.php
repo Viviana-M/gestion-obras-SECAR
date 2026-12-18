@@ -10,6 +10,7 @@
         'enviado'   => ['#EFF6FF','#1B3F6E','Enviado a contabilidad'],
         'reabierto' => ['#FEF9C3','#854D0E','Reabierto por contabilidad'],
         'reenviado' => ['#EFF6FF','#1B3F6E','Reenviado a contabilidad'],
+        'restaurado'=> ['#FEF3C7','#B45309','Restaurado (volvió a vigente)'],
         'bloqueado' => ['#F3F4F6','#6B7280','Bloqueado por contabilidad'],
     ];
 @endphp

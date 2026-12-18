@@ -116,13 +116,18 @@
                     @endif
                     @if(count($f['historial']) > 1)
                     @php
-                        $eventoLabel = ['guardado' => 'Guardado', 'enviado' => 'Enviado', 'reenviado' => 'Reenviado'];
+                        $eventoLabel = ['guardado' => 'Guardado', 'enviado' => 'Enviado', 'reenviado' => 'Reenviado', 'restaurado' => 'Restaurado'];
                     @endphp
                     <details>
                         <summary style="cursor:pointer;font-size:12px;color:#4338CA;font-weight:600">Ver historial de guardados ({{ count($f['historial']) }})</summary>
                         <div style="margin-top:6px;display:flex;flex-direction:column;gap:4px">
                             @foreach($f['historial'] as $i => $h)
-                            @php $esEnvio = in_array($h['evento'], ['enviado', 'reenviado'], true); @endphp
+                            @php
+                                $esEnvio = in_array($h['evento'], ['enviado', 'reenviado', 'restaurado'], true);
+                                // Solo se restauran versiones CONGELADAS (envíos), nunca borradores, y no la que ya es la vigente.
+                                $puedeRestaurar = $esEnvio && auth()->user()?->puedeEditarModulo('operacion')
+                                    && (int) $h['id'] !== (int) ($o['version_final_id'] ?? 0);
+                            @endphp
                             <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:11.5px;padding:5px 8px;border:1px solid #E5E7EB;border-radius:6px;background:{{ $i === 0 ? '#F0FDF4' : '#fff' }}">
                                 <span style="font-size:10px;font-weight:600;padding:2px 8px;border-radius:8px;{{ $esEnvio ? 'background:#EFF6FF;color:#1B3F6E' : 'background:#F3F4F6;color:#6B7280' }}">{{ $eventoLabel[$h['evento']] ?? ucfirst($h['evento']) }}</span>
                                 <span style="color:#6B7280">{{ $h['usuario'] }}</span>
@@ -132,6 +137,13 @@
                                 @if($h['mc_pct'] !== null)<span style="color:#6B7280">MC {{ number_format((float) $h['mc_pct'], 1, ',', '.') }}%</span>@endif
                                 @if($i === 0)<span style="font-size:10px;padding:2px 8px;border-radius:8px;background:#DCFCE7;color:#15803D;font-weight:600">Último</span>@endif
                                 <a href="{{ route('operativo.distribucion.version', $h['id']) }}" target="_blank" style="margin-left:auto;font-size:11px;padding:4px 10px;border:1px solid #6366F1;color:#4338CA;border-radius:6px;text-decoration:none">Ver</a>
+                                @if($puedeRestaurar)
+                                <form method="POST" action="{{ route('operativo.distribucion.version.restaurar', $h['id']) }}" style="display:inline"
+                                      onsubmit="return confirm('¿Restaurar esta versión como la vigente?\n\nLa distribución (inventario y otros costos) volverá a quedar como en esta versión enviada, y será la que use contabilidad. Las provisiones del mes NO se tocan. Queda registrado en la trazabilidad.')">
+                                    @csrf
+                                    <button type="submit" style="font-size:11px;padding:4px 10px;border:1px solid #B45309;color:#B45309;background:#FFFBEB;border-radius:6px;cursor:pointer">↩ Restaurar</button>
+                                </form>
+                                @endif
                             </div>
                             @endforeach
                         </div>
