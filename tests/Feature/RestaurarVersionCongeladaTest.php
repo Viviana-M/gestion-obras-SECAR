@@ -97,22 +97,47 @@ class RestaurarVersionCongeladaTest extends TestCase
     }
 
     #[Test]
-    public function no_se_puede_restaurar_un_borrador(): void
+    public function restaurar_un_borrador_lo_vuelve_a_dejar_borrador_vigente_editable(): void
     {
-        $v1 = $this->dist('mantenimiento', 1, false, 'borrador');
-        $verGuardado = $this->version($v1, 'guardado'); // evento de borrador
+        // b1 borrador (reemplazado por b2), b2 borrador vigente.
+        $b1 = $this->dist('mantenimiento', 1, true, 'borrador');
+        $b2 = $this->dist('mantenimiento', 2, false, 'borrador');
+        $verB1 = $this->version($b1, 'guardado');
+        $this->version($b2, 'guardado');
 
         $this->actingAs($this->operador())
-            ->post(route('operativo.distribucion.version.restaurar', $verGuardado))
-            ->assertStatus(422);
+            ->post(route('operativo.distribucion.version.restaurar', $verB1))
+            ->assertRedirect(route('operativo.distribucion.consultas'))
+            ->assertSessionHasNoErrors();
 
-        // Nada cambió y NO se creó un evento 'restaurado'.
-        $v1->refresh();
-        $this->assertSame('borrador', $v1->estado);
-        $this->assertSame(1, (int) $v1->version);
-        $this->assertDatabaseMissing('distribucion_versiones', [
-            'distribucion_id' => $v1->id, 'evento' => 'restaurado',
+        $b1->refresh();
+        $b2->refresh();
+
+        // b1 vuelve como BORRADOR EDITABLE y vigente (NO se envía a contabilidad).
+        $this->assertFalse($b1->reemplazada);
+        $this->assertSame('borrador', $b1->estado);
+        $this->assertTrue((bool) $b1->edicion_habilitada);
+        $this->assertSame(3, (int) $b1->version); // max (2) + 1
+        $this->assertTrue($b2->reemplazada);
+
+        // Queda como un guardado normal, NO como 'restaurado' (no es un envío congelado).
+        $this->assertDatabaseHas('distribucion_versiones', [
+            'distribucion_id' => $b1->id, 'evento' => 'guardado',
         ]);
+        $this->assertDatabaseMissing('distribucion_versiones', [
+            'distribucion_id' => $b1->id, 'evento' => 'restaurado',
+        ]);
+    }
+
+    #[Test]
+    public function un_evento_no_restaurable_se_rechaza(): void
+    {
+        $d = $this->dist('mantenimiento', 1, false);
+        $verReabierto = $this->version($d, 'reabierto'); // ni envío ni borrador
+
+        $this->actingAs($this->operador())
+            ->post(route('operativo.distribucion.version.restaurar', $verReabierto))
+            ->assertStatus(422);
     }
 
     #[Test]
