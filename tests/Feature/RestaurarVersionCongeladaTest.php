@@ -45,11 +45,11 @@ class RestaurarVersionCongeladaTest extends TestCase
         ]);
     }
 
-    private function version(Distribucion $d, string $evento): DistribucionVersion
+    private function version(Distribucion $d, string $evento, array $snapshot = []): DistribucionVersion
     {
         return DistribucionVersion::create([
-            'distribucion_id' => $d->id, 'evento' => $evento,
-            'user_nombre' => 'Tester', 'snapshot' => ['mes' => 11, 'anio' => 2026, 'departamento' => $d->departamento],
+            'distribucion_id' => $d->id, 'evento' => $evento, 'user_nombre' => 'Tester',
+            'snapshot' => $snapshot ?: ['mes' => 11, 'anio' => 2026, 'departamento' => $d->departamento],
         ]);
     }
 
@@ -59,7 +59,13 @@ class RestaurarVersionCongeladaTest extends TestCase
         // v1 enviada (ya reemplazada por v2), v2 enviada vigente.
         $v1 = $this->dist('mantenimiento', 1, true);
         $v2 = $this->dist('mantenimiento', 2, false);
-        $verV1 = $this->version($v1, 'enviado');
+        // Foto congelada de v1 con una provisión conocida (415M), distinta de la que tendría hoy en vivo.
+        $snapV1 = [
+            'mes' => 11, 'anio' => 2026, 'departamento' => 'mantenimiento',
+            'todo' => ['mc_pct' => 21.1],
+            'detalle_obras' => ['obras' => [], 'totales' => ['prov' => 415_000_000.0, 'distTot' => 1_643_957_182.0]],
+        ];
+        $verV1 = $this->version($v1, 'enviado', $snapV1);
         $this->version($v2, 'enviado');
 
         $this->actingAs($this->operador())
@@ -82,6 +88,12 @@ class RestaurarVersionCongeladaTest extends TestCase
         $this->assertDatabaseHas('distribucion_versiones', [
             'distribucion_id' => $v1->id, 'evento' => 'restaurado',
         ]);
+
+        // La foto restaurada COPIA el snapshot congelado de v1 (provisión incluida): no se recalcula en vivo.
+        $restaurada = DistribucionVersion::where('distribucion_id', $v1->id)
+            ->where('evento', 'restaurado')->latest('id')->first();
+        $this->assertSame(415_000_000.0, (float) $restaurada->snapshot['detalle_obras']['totales']['prov']);
+        $this->assertSame(1_643_957_182.0, (float) $restaurada->snapshot['detalle_obras']['totales']['distTot']);
     }
 
     #[Test]

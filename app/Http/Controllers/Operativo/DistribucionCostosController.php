@@ -4327,10 +4327,12 @@ private function resetPeriodoDepartamento(int $mes, int $anio, string $dep, arra
      * Reglas (pedido del cliente):
      *   - SOLO se restauran versiones congeladas (enviado/reenviado/restaurado). Los BORRADORES ('guardado')
      *     NO se pueden restaurar.
-     *   - Las PROVISIONES del mes NO se tocan: son registros contables aparte (se crean/reversan con sus
-     *     propios botones y se arrastran mes a mes). Restaurar solo devuelve la distribución (inventario,
-     *     otros costos y mano de obra asignada), no las provisiones.
-     *   - Queda registrado en la bitácora como evento 'restaurado' (congela de nuevo su foto a este momento).
+     *   - La FOTO se CONGELA tal como estaba en la versión restaurada (incluida su PROVISIÓN por obra): el
+     *     informe restaurado NO se recalcula en vivo, sino que copia el snapshot congelado de esa versión.
+     *     Así, si después de enviar se registraron provisiones nuevas, el informe restaurado sigue mostrando
+     *     la provisión de ESA versión, no la actual. (Las provisiones son registros contables aparte y NO se
+     *     modifican en la tabla: solo se congela lo que el informe MUESTRA.)
+     *   - Queda registrado en la bitácora como evento 'restaurado'.
      */
     public function restaurarVersion(Request $request, DistribucionVersion $version)
     {
@@ -4354,7 +4356,7 @@ private function resetPeriodoDepartamento(int $mes, int $anio, string $dep, arra
         $anio = (int) $dist->anio;
         $dep  = $dist->departamento;
 
-        DB::transaction(function () use ($dist, $mes, $anio, $dep, $request) {
+        DB::transaction(function () use ($dist, $version, $mes, $anio, $dep, $request) {
             $base = fn () => Distribucion::where('mes', $mes)->where('anio', $anio)
                 ->where('departamento', $dep)->where('tipo', 'obras');
 
@@ -4374,8 +4376,16 @@ private function resetPeriodoDepartamento(int $mes, int $anio, string $dep, arra
             $dist->enviado_por = $request->user()?->id;
             $dist->save();
 
-            // Bitácora + nueva foto congelada de este momento.
-            $this->registrarVersion($dist, 'restaurado', $request);
+            // Bitácora: COPIAR la foto congelada de la versión restaurada (resumen, bolsas, notas y detalle
+            // por obra CON su provisión), para que el informe restaurado quede idéntico a esa versión y no
+            // se recalcule en vivo. Si fuese un envío previo al congelado (sin snapshot), se arma en vivo.
+            DistribucionVersion::create([
+                'distribucion_id' => $dist->id,
+                'evento'          => 'restaurado',
+                'user_id'         => $request->user()?->id,
+                'user_nombre'     => $request->user()?->name,
+                'snapshot'        => ! empty($version->snapshot) ? $version->snapshot : $this->armarSnapshotResumen($dist),
+            ]);
         });
 
         return redirect()->route('operativo.distribucion.consultas')->with('ok',
